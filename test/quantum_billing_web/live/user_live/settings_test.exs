@@ -217,6 +217,37 @@ defmodule QuantumBillingWeb.UserLive.SettingsTest do
       refute html =~ "Turn off"
     end
 
+    test "Cancel discards a pending enrolment", %{conn: conn, user: user} do
+      {:ok, lv, _html} = live(conn, ~p"/users/settings?tab=two_factor")
+      lv |> element("button[phx-click=start_totp_enrolment]") |> render_click()
+
+      assert TwoFactor.pending?(Accounts.get_user(user.id))
+      lv |> element("#totp_form button", "Cancel") |> render_click()
+
+      refute has_element?(lv, "#totp_form")
+      refute TwoFactor.pending?(Accounts.get_user(user.id))
+    end
+
+    test "cancelling from an older setup tab preserves 2FA confirmed in another session",
+         %{user: user} do
+      {:ok, pending} = TwoFactor.start_enrolment(user)
+
+      conn =
+        log_in_user(build_conn(), user,
+          token_authenticated_at: DateTime.add(DateTime.utc_now(:second), -11, :minute)
+        )
+
+      path = ~p"/users/settings?tab=two_factor"
+      {:ok, lv, _html} = live(conn, path)
+      code = NimbleTOTP.verification_code(pending.totp_secret)
+      {:ok, confirmed, _codes} = TwoFactor.confirm_enrolment(pending, code)
+
+      lv |> element("#totp_form button", "Cancel") |> render_click()
+
+      assert_redirect(lv, path)
+      assert Accounts.get_user(user.id) == confirmed
+    end
+
     test "a wrong code leaves it switched off", %{conn: conn, user: user} do
       {:ok, lv, _html} = live(conn, ~p"/users/settings?tab=two_factor")
       lv |> element("button[phx-click=start_totp_enrolment]") |> render_click()

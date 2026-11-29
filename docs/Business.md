@@ -64,6 +64,8 @@ Registration accepts the first account on an empty installation; subsequent regi
 
 Authentication features include password sign-in, email confirmation, emailed sign-in links, forgotten-password reset, password and email changes, optional remembered sessions, and TOTP two-factor authentication with recovery codes. The first account on a new installation starts unconfirmed; its confirmation email completes activation. An account created from an invitation is confirmed at sign-up, because the invitation link already proved the address, and can sign in straight away. Demo account provisioning is described separately in [Getting started](getting-started.md), without publishing a shared password in this guide.
 
+Cancel on the two-factor setup screen discards a pending enrolment. To turn off active two-factor authentication, use **Turn off** after a recent sign-in. That action sends a security alert email.
+
 ### First sign-in
 
 Each account sees a short onboarding flow at `/onboarding` once, on its next sign-in: a welcome screen, the person's name, job title, phone and bio (prefilled from the account), the organisation's name, contact email, phone, GSTIN and state (owners only; staff see their business read-only), and a closing screen. Any step can be skipped; finishing or skipping records the account as onboarded and the flow does not return.
