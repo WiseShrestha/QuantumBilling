@@ -175,8 +175,6 @@ defmodule QuantumBilling.Settings.Organization do
 
   @preferences ~w(language rows_per_page)a
 
-  @customization ~w(doc_logo_path)a
-
   @smtp ~w(smtp_host smtp_port smtp_username smtp_password smtp_ssl smtp_from_email smtp_from_name)a
 
   # `webhook_url` and `webhook_secret` are legacy; webhooks have their own endpoints now.
@@ -274,7 +272,7 @@ defmodule QuantumBilling.Settings.Organization do
   end
 
   def changeset(organization, attrs, :customization) do
-    cast(organization, attrs, @customization)
+    cast(organization, attrs, [])
   end
 
   def changeset(organization, attrs, :smtp) do
@@ -311,6 +309,17 @@ defmodule QuantumBilling.Settings.Organization do
   # Credentials for other systems: never rendered back into the settings page.
   @write_only ~w(smtp_password razorpay_key_secret razorpay_webhook_secret irp_password
                  webhook_secret)a
+
+  @doc "Sets the path returned by upload storage, or clears the logo."
+  def logo_changeset(organization, path) do
+    organization
+    |> change(doc_logo_path: path)
+    |> validate_change(:doc_logo_path, fn field, value ->
+      if QuantumBilling.DesignAssets.path?(value),
+        do: [],
+        else: [{field, "must be a stored upload"}]
+    end)
+  end
 
   @doc "Whether this business has its own Razorpay webhook secret, without revealing it."
   def razorpay_webhook_secret_set?(%__MODULE__{razorpay_webhook_secret: secret}),

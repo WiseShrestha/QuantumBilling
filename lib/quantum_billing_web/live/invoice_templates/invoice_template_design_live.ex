@@ -344,7 +344,7 @@ defmodule QuantumBillingWeb.InvoiceTemplateDesignLive do
     organization = socket.assigns.organization
     previous = organization.doc_logo_path
 
-    case Settings.update_section(organization, %{"doc_logo_path" => path}, :customization) do
+    case Settings.put_logo(organization, path) do
       {:ok, organization} ->
         # Unlinked only after the new one is saved, and never while a design still uses the file.
         if is_binary(previous) and previous != path and not DesignAssets.recorded?(previous) do

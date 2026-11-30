@@ -286,15 +286,11 @@ defmodule QuantumBilling.TemplatesTest do
       Templates.ensure_default()
 
       {:ok, _organization} =
-        Settings.update_section(
-          Settings.get_organization(),
-          %{"doc_logo_path" => "/uploads/mark.png"},
-          :customization
-        )
+        Settings.put_logo(Settings.get_organization(), "/uploads/mark0000.png")
 
       {_document, _accent, logo} = Templates.document_for(%QuantumBilling.Invoices.Invoice{})
 
-      assert logo == "/uploads/mark.png"
+      assert logo == "/uploads/mark0000.png"
     end
   end
 

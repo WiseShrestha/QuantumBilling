@@ -58,11 +58,7 @@ defmodule QuantumBilling.Workers.UploadSweepWorkerTest do
     abandoned = old_upload(directory, schema, "5e")
 
     {:ok, _} =
-      Settings.update_section(
-        Settings.get_organization(),
-        %{"doc_logo_path" => logo},
-        :customization
-      )
+      Settings.put_logo(Settings.get_organization(), logo)
 
     :ok = DesignAssets.record(recorded, "background")
 
@@ -82,11 +78,7 @@ defmodule QuantumBilling.Workers.UploadSweepWorkerTest do
         path = old_upload(directory, archived.schema, "6f")
 
         {:ok, _} =
-          Settings.update_section(
-            Settings.get_organization(),
-            %{"doc_logo_path" => path},
-            :customization
-          )
+          Settings.put_logo(Settings.get_organization(), path)
 
         path
       end)

@@ -129,6 +129,18 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       refute has_element?(view, "#company-team")
     end
 
+    test "staff customization settings ignore a submitted logo field", %{conn: conn} do
+      staff = QuantumBilling.AccountsFixtures.user_fixture()
+      {:ok, view, _} = live(log_in_user(conn, staff), ~p"/settings/customization")
+      refute has_element?(view, "input[name='organization[doc_logo_path]']")
+
+      render_submit(view, "save", %{
+        "organization" => %{"doc_logo_path" => "/uploads/example1.png"}
+      })
+
+      assert is_nil(Settings.get_organization().doc_logo_path)
+    end
+
     test "each settings link in the sidebar carries its own icon", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/settings")
 
@@ -976,11 +988,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
           {:ok, uploaded} = QuantumBilling.Uploads.store(on_disk, "image/png")
 
           {:ok, _} =
-            Settings.update_section(
-              Settings.get_organization(),
-              %{"doc_logo_path" => uploaded},
-              :customization
-            )
+            Settings.put_logo(Settings.get_organization(), uploaded)
 
           QuantumBilling.DataCase.remove_upload_on_exit(uploaded)
           uploaded

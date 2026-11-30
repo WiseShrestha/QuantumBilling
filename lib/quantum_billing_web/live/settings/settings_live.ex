@@ -342,6 +342,9 @@ defmodule QuantumBillingWeb.SettingsLive do
     )
   end
 
+  def handle_event("validate", _params, %{assigns: %{section: :customization}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("validate", %{"organization" => params}, socket) do
     params = restrict_params(params, socket)
 
@@ -354,8 +357,15 @@ defmodule QuantumBillingWeb.SettingsLive do
     {:noreply, assign(socket, :form, settings_form(changeset))}
   end
 
+  def handle_event("save", _params, %{assigns: %{section: :customization}} = socket) do
+    case consume_uploaded_entries(socket, :logo, &store_logo/2) do
+      [{:ok, path}] -> save_logo(socket, path, "Logo updated.")
+      [{:error, message}] -> {:noreply, put_flash(socket, :error, "The logo #{message}.")}
+      [] -> {:noreply, put_flash(socket, :info, "Customization saved.")}
+    end
+  end
+
   def handle_event("save", %{"organization" => params}, socket) do
-    {params, socket} = put_uploaded_logo(params, socket)
     params = restrict_params(params, socket)
 
     case Settings.update_section(socket.assigns.organization, params, socket.assigns.section) do
@@ -376,20 +386,7 @@ defmodule QuantumBillingWeb.SettingsLive do
   end
 
   def handle_event("remove_logo", _params, socket) do
-    organization = socket.assigns.organization
-    delete_logo_file(organization.doc_logo_path)
-
-    case Settings.update_section(organization, %{"doc_logo_path" => nil}, :customization) do
-      {:ok, organization} ->
-        {:noreply,
-         socket
-         |> assign_organization(organization)
-         |> assign_form(:customization)
-         |> put_flash(:info, "Logo removed.")}
-
-      {:error, _changeset} ->
-        {:noreply, put_flash(socket, :error, "That logo could not be removed.")}
-    end
+    save_logo(socket, nil, "Logo removed.")
   end
 
   # Owner only; the business list is where it can be restored.
@@ -737,20 +734,21 @@ defmodule QuantumBillingWeb.SettingsLive do
     end
   end
 
-  defp put_uploaded_logo(params, socket) do
-    previous = socket.assigns.organization.doc_logo_path
+  defp save_logo(socket, path, message) do
+    organization = socket.assigns.organization
 
-    case consume_uploaded_entries(socket, :logo, &store_logo/2) do
-      [{:ok, path}] ->
-        # Unlink the old file only once the new one is on disk.
-        if previous && previous != path, do: delete_logo_file(previous)
-        {Map.put(params, "doc_logo_path", path), socket}
+    case Settings.put_logo(organization, path) do
+      {:ok, saved} ->
+        if organization.doc_logo_path != path, do: delete_logo_file(organization.doc_logo_path)
 
-      [{:error, message}] ->
-        {params, put_flash(socket, :error, "The logo #{message}.")}
+        {:noreply,
+         socket
+         |> assign_organization(saved)
+         |> assign_form(:customization)
+         |> put_flash(:info, message)}
 
-      [] ->
-        {params, socket}
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "The logo could not be saved.")}
     end
   end
 
@@ -1999,13 +1997,12 @@ defmodule QuantumBillingWeb.SettingsLive do
   defp render_panel(%{section: :customization} = assigns) do
     ~H"""
     <div class="space-y-4">
-      <.form :let={f} for={@form} id="settings-form" phx-change="validate" phx-submit="save">
+      <.form for={@form} id="settings-form" phx-change="validate" phx-submit="save">
         <h3 class="text-sm font-semibold tracking-tight">Logo</h3>
 
         <p class="mt-1 text-sm text-base-content/60">
           Used by every template. Falls back to the QuantumBilling mark while empty.
         </p>
-        <input type="hidden" name={f[:doc_logo_path].name} value={f[:doc_logo_path].value} />
         <div class="mt-3 flex flex-wrap items-center gap-3">
           <span
             :if={@organization.doc_logo_path}

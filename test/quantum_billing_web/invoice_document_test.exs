@@ -91,11 +91,7 @@ defmodule QuantumBillingWeb.InvoiceDocumentTest do
 
   defp set_logo(path) do
     {:ok, organization} =
-      Settings.update_section(
-        Settings.get_organization(),
-        %{"doc_logo_path" => path},
-        :customization
-      )
+      Settings.put_logo(Settings.get_organization(), path)
 
     organization
   end
@@ -211,8 +207,8 @@ defmodule QuantumBillingWeb.InvoiceDocumentTest do
       end)
 
       encoded = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="
-      File.write!(Path.join(directory, "company.gif"), Base.decode64!(encoded))
-      path = "/uploads/company.gif"
+      File.write!(Path.join(directory, "company00.gif"), Base.decode64!(encoded))
+      path = "/uploads/company00.gif"
       set_logo(path)
       %{logo_path: path, logo_src: "data:image/gif;base64,#{encoded}"}
     end
@@ -246,7 +242,7 @@ defmodule QuantumBillingWeb.InvoiceDocumentTest do
       path = "/uploads/background.gif"
 
       File.cp!(
-        Path.join(context.tmp_dir, "company.gif"),
+        Path.join(context.tmp_dir, "company00.gif"),
         Path.join(context.tmp_dir, "background.gif")
       )
 

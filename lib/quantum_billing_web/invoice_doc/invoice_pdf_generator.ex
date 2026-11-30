@@ -47,7 +47,8 @@ defmodule QuantumBillingWeb.InvoicePdfGenerator do
   Missing, unreadable or oversized uploads are omitted.
   """
   def inline_logo("/uploads/" <> name = path) do
-    with {:ok, file, content_type} <- Uploads.locate(name),
+    with true <- QuantumBilling.DesignAssets.path?(path),
+         {:ok, file, content_type} <- Uploads.locate(name),
          {:ok, %File.Stat{size: size}} when size <= 2_000_000 <- File.stat(file),
          {:ok, contents} <- File.read(file) do
       "data:#{content_type};base64,#{Base.encode64(contents)}"
@@ -58,7 +59,7 @@ defmodule QuantumBillingWeb.InvoicePdfGenerator do
     end
   end
 
-  def inline_logo(path), do: path
+  def inline_logo(_other), do: nil
 
   defp ensure_associations_loaded(%Invoice{} = invoice) do
     items =

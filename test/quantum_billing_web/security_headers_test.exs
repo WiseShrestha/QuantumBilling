@@ -239,16 +239,15 @@ defmodule QuantumBillingWeb.SecurityHeadersTest do
       uploads = Path.join([:code.priv_dir(:quantum_billing), "static", "uploads"])
       File.mkdir_p!(uploads)
 
-      name = "headers-#{System.unique_integer([:positive])}.png"
+      name = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower) <> ".png"
       path = Path.join(uploads, name)
       File.write!(path, <<0x89, "PNG\r\n", 0x1A, "\n", 0, 0, 0, 0>>)
       on_exit(fn -> File.rm(path) end)
 
       {:ok, _} =
-        QuantumBilling.Settings.update_section(
+        QuantumBilling.Settings.put_logo(
           QuantumBilling.Settings.get_organization(),
-          %{"doc_logo_path" => "/uploads/#{name}"},
-          :customization
+          "/uploads/#{name}"
         )
 
       %{name: name}

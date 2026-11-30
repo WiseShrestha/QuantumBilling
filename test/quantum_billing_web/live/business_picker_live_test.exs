@@ -88,7 +88,7 @@ defmodule QuantumBillingWeb.BusinessPickerLiveTest do
       conn: conn,
       other: other
     } do
-      name = "picker-logo-#{System.unique_integer([:positive])}.png"
+      name = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower) <> ".png"
       file = Path.join(QuantumBilling.Uploads.directory(), name)
       File.mkdir_p!(Path.dirname(file))
       File.write!(file, <<137, 80, 78, 71, 13, 10, 26, 10>>)
@@ -96,10 +96,9 @@ defmodule QuantumBillingWeb.BusinessPickerLiveTest do
 
       Repo.with_business(other, fn ->
         {:ok, _org} =
-          QuantumBilling.Settings.update_section(
+          QuantumBilling.Settings.put_logo(
             QuantumBilling.Settings.get_organization(),
-            %{"doc_logo_path" => "/uploads/#{name}"},
-            :customization
+            "/uploads/#{name}"
           )
       end)
 

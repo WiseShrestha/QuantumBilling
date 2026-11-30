@@ -719,8 +719,14 @@ defmodule QuantumBilling.Backup do
         value = Map.get(attrs, Atom.to_string(field))
 
         case Ecto.Type.cast(stored_type(Organization, field), value) do
-          {:ok, cast} -> {field, cast}
-          _error -> Repo.rollback("organization.#{field} could not read #{inspect(value)}.")
+          {:ok, path} when field == :doc_logo_path ->
+            {field, if(QuantumBilling.DesignAssets.path?(path), do: path)}
+
+          {:ok, cast} ->
+            {field, cast}
+
+          _error ->
+            Repo.rollback("organization.#{field} could not read #{inspect(value)}.")
         end
       end
 

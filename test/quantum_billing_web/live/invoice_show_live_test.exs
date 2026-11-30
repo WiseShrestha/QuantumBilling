@@ -163,11 +163,7 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
       on_exit(fn -> File.rm(path) end)
 
       {:ok, _} =
-        Settings.update_section(
-          Settings.get_organization(),
-          %{"doc_logo_path" => "/uploads/#{name}"},
-          :customization
-        )
+        Settings.put_logo(Settings.get_organization(), "/uploads/#{name}")
 
       invoice = create_invoice()
       {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")

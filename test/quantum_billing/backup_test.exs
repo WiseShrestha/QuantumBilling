@@ -286,11 +286,7 @@ defmodule QuantumBilling.BackupTest do
       letterhead = store_image()
 
       {:ok, _} =
-        Settings.update_section(
-          Settings.get_organization(),
-          %{"doc_logo_path" => logo},
-          :customization
-        )
+        Settings.put_logo(Settings.get_organization(), logo)
 
       :ok = DesignAssets.record(letterhead, "background")
       template = Templates.ensure_default()
@@ -347,14 +343,20 @@ defmodule QuantumBilling.BackupTest do
       logo = store_image()
 
       {:ok, _} =
-        Settings.update_section(
-          Settings.get_organization(),
-          %{"doc_logo_path" => logo},
-          :customization
-        )
+        Settings.put_logo(Settings.get_organization(), logo)
 
       assert {:ok, _counts} = Backup.restore_json(Backup.export_json())
       assert Settings.get_organization().doc_logo_path == logo
+    end
+
+    test "restore clears an unrecognized logo reference" do
+      data =
+        Backup.export_json()
+        |> Jason.decode!()
+        |> Map.put("organization", %{"doc_logo_path" => "retired-logo"})
+
+      assert {:ok, _counts} = Backup.restore_json(Jason.encode!(data))
+      assert is_nil(Settings.get_organization().doc_logo_path)
     end
 
     test "missing on this server keep their paths" do

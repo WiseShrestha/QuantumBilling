@@ -34,7 +34,13 @@ defmodule QuantumBillingWeb.InvoiceDoc.PDF do
         try do
           source = Path.join(directory, "invoice.html")
           output = Path.join(directory, "invoice.pdf")
-          File.write!(source, html)
+          # The policy precedes any document content, including subresources.
+          # Keep standards mode and allow the embedded invoice fonts and images.
+          policy =
+            ~s(<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'">)
+
+          document = String.replace(html, ~r/\A\s*<!doctype html>/i, "")
+          File.write!(source, ["<!doctype html>", policy, document])
 
           case run(binary, source, output, directory, timeout) do
             :ok -> read_output(output)

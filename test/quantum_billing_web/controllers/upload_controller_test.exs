@@ -9,7 +9,7 @@ defmodule QuantumBillingWeb.UploadControllerTest do
   defp stored_file(_context) do
     File.mkdir_p!(Uploads.directory())
 
-    name = "access-#{System.unique_integer([:positive])}.png"
+    name = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower) <> ".png"
     path = Path.join(Uploads.directory(), name)
     File.write!(path, <<0x89, "PNG\r\n", 0x1A, "\n", 0, 0, 0, 0>>)
     on_exit(fn -> File.rm(path) end)
@@ -19,11 +19,7 @@ defmodule QuantumBillingWeb.UploadControllerTest do
 
   defp use_as_logo(name) do
     {:ok, _} =
-      Settings.update_section(
-        Settings.get_organization(),
-        %{"doc_logo_path" => "/uploads/#{name}"},
-        :customization
-      )
+      Settings.put_logo(Settings.get_organization(), "/uploads/#{name}")
   end
 
   # Named as Uploads.store/2 names files, which is what a design asset must be.

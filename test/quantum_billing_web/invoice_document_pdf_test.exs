@@ -38,15 +38,11 @@ defmodule QuantumBillingWeb.InvoiceDocumentPdfTest do
 
   defp with_logo(fun) do
     File.mkdir_p!(@uploads)
-    name = "test-logo-#{System.unique_integer([:positive])}.png"
+    name = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower) <> ".png"
     File.write!(Path.join(@uploads, name), @png)
 
     {:ok, _organization} =
-      Settings.update_section(
-        Settings.get_organization(),
-        %{"doc_logo_path" => "/uploads/#{name}"},
-        :customization
-      )
+      Settings.put_logo(Settings.get_organization(), "/uploads/#{name}")
 
     try do
       fun.("/uploads/#{name}")
@@ -83,11 +79,10 @@ defmodule QuantumBillingWeb.InvoiceDocumentPdfTest do
   end
 
   describe "inline_logo/1" do
-    test "preserves external URLs and omits missing uploads" do
+    test "omits external URLs and missing uploads" do
       assert InvoicePdfGenerator.inline_logo(nil) == nil
 
-      assert InvoicePdfGenerator.inline_logo("https://cdn.example.test/logo.png") ==
-               "https://cdn.example.test/logo.png"
+      assert is_nil(InvoicePdfGenerator.inline_logo("https://cdn.example.test/logo.png"))
 
       # Missing file: the document still has to render, and the log says why
       # the logo is gone.

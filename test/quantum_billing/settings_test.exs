@@ -9,6 +9,22 @@ defmodule QuantumBilling.SettingsTest do
     Settings.update_section(Settings.get_organization(), attrs, section)
   end
 
+  test "only the dedicated logo update accepts a stored upload path" do
+    organization = Settings.get_organization()
+    path = "/uploads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+
+    assert {:ok, unchanged} =
+             Settings.update_section(organization, %{"doc_logo_path" => path}, :customization)
+
+    assert unchanged.doc_logo_path == organization.doc_logo_path
+    assert {:error, changeset} = Settings.put_logo(unchanged, "unrecognized")
+    assert errors_on(changeset).doc_logo_path == ["must be a stored upload"]
+    assert {:ok, updated} = Settings.put_logo(unchanged, path)
+    assert updated.doc_logo_path == path
+    assert {:ok, cleared} = Settings.put_logo(updated, nil)
+    assert is_nil(cleared.doc_logo_path)
+  end
+
   describe "inspect/2 for the Organization module" do
     test "does not include stored credentials" do
       organization = %Organization{
