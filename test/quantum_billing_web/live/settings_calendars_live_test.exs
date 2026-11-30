@@ -32,7 +32,10 @@ defmodule QuantumBillingWeb.SettingsCalendarsLiveTest do
       refute has_element?(view, "#google-connect")
     end
 
-    test "a CalDAV calendar connects, and its password is not shown again", %{conn: conn} do
+    test "a CalDAV calendar connects, and its password is not shown again", %{
+      conn: conn,
+      user: owner
+    } do
       Req.Test.stub(@stub, fn conn ->
         Plug.Conn.send_resp(conn, if(conn.method == "PROPFIND", do: 207, else: 201), "")
       end)
@@ -50,6 +53,7 @@ defmodule QuantumBillingWeb.SettingsCalendarsLiveTest do
         )
         |> render_submit()
 
+      assert html =~ "Connected by #{owner.username || owner.email}"
       refute html =~ @password
       assert has_element?(view, "#calendar-disconnect-caldav")
       refute has_element?(view, "#caldav-form")

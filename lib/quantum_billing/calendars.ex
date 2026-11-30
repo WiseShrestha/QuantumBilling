@@ -9,9 +9,10 @@ defmodule QuantumBilling.Calendars do
 
   import Ecto.Query, warn: false
 
-  alias QuantumBilling.Accounts.Scope
+  alias QuantumBilling.Accounts.{Scope, User}
   alias QuantumBilling.Audit
   alias QuantumBilling.Businesses
+  alias QuantumBilling.Businesses.Membership
   alias QuantumBilling.Calendars.CaldavClient
   alias QuantumBilling.Calendars.Connection
   alias QuantumBilling.Calendars.EventLink
@@ -30,7 +31,15 @@ defmodule QuantumBilling.Calendars do
 
   @doc "This business's connections, by provider."
   def connections(%Scope{} = scope) do
-    in_business(scope, fn -> Connection |> Repo.all() |> Map.new(&{&1.provider, &1}) end)
+    in_business(scope, fn ->
+      Connection
+      |> Repo.all()
+      |> Repo.preload(
+        [connected_by: from(u in User, select: struct(u, [:id, :username, :email]))],
+        prefix: "public"
+      )
+      |> Map.new(&{&1.provider, &1})
+    end)
   end
 
   def change_caldav(attrs \\ %{}), do: Connection.caldav_changeset(%Connection{}, attrs)
@@ -88,23 +97,57 @@ defmodule QuantumBilling.Calendars do
 
   defp save_connection(%Scope{} = scope, provider, changes) do
     in_business(scope, fn ->
-      connection = Repo.get_by(Connection, provider: provider) || %Connection{provider: provider}
-
       result =
-        connection
-        |> Ecto.Changeset.change(
-          Keyword.merge(changes, connected_by_id: scope.user.id, last_error: nil)
-        )
-        |> Repo.insert_or_update()
+        Repo.transact(fn ->
+          with :ok <- lock_connecting_owner(provider, scope.user.id) do
+            persist_connection(scope, provider, changes)
+          end
+        end)
 
-      with {:ok, saved} <- result do
-        # A new login may be a different calendar; re-sending is safe since event ids are stable.
-        Repo.delete_all(from l in EventLink, where: l.connection_id == ^saved.id)
-        log(scope, "calendar_connected", saved)
-        _ = enqueue_sync()
-      end
-
+      if match?({:ok, _}, result), do: enqueue_sync()
       result
+    end)
+  end
+
+  defp lock_connecting_owner("feed", _user_id), do: :ok
+
+  defp lock_connecting_owner(_provider, user_id) do
+    case Repo.one(from m in owner_membership(user_id), select: m.id, lock: "FOR SHARE") do
+      nil -> {:error, :not_owner}
+      _id -> :ok
+    end
+  end
+
+  defp persist_connection(scope, provider, changes) do
+    connection = Repo.get_by(Connection, provider: provider) || %Connection{provider: provider}
+
+    changeset =
+      Ecto.Changeset.change(
+        connection,
+        Keyword.merge(changes, connected_by_id: scope.user.id, last_error: nil)
+      )
+
+    with {:ok, saved} <- Repo.insert_or_update(changeset) do
+      Repo.delete_all(from l in EventLink, where: l.connection_id == ^saved.id)
+      log(scope, "calendar_connected", saved)
+      {:ok, saved}
+    end
+  end
+
+  defp owner_membership(user_id) do
+    business_id = Repo.business().id
+
+    from m in Membership,
+      where: m.user_id == ^user_id and m.business_id == ^business_id and m.role == "owner"
+  end
+
+  @doc "Drops a departing member's push connections and their cascading event links."
+  def disconnect_member(business, user_id) do
+    Repo.with_business(business, fn ->
+      Repo.delete_all(
+        from c in Connection,
+          where: c.connected_by_id == ^user_id and c.provider in @push_providers
+      )
     end)
   end
 
@@ -241,6 +284,31 @@ defmodule QuantumBilling.Calendars do
 
   @doc "Syncs one connection and records how it went."
   def sync(%Connection{} = connection, %Date{} = today \\ Date.utc_today()) do
+    # A membership change deletes this row. Holding its lock until delivery
+    # finishes prevents a queued sync from sending after that change commits.
+    {:ok, result} =
+      Repo.transaction(
+        fn ->
+          case Repo.one(from c in Connection, where: c.id == ^connection.id, lock: "FOR UPDATE") do
+            nil ->
+              :ok
+
+            current ->
+              if current.connected_by_id &&
+                   Repo.exists?(owner_membership(current.connected_by_id)) do
+                sync_current(current, today)
+              else
+                record(current, {:error, :former_owner})
+              end
+          end
+        end,
+        timeout: :infinity
+      )
+
+    result
+  end
+
+  defp sync_current(connection, today) do
     result =
       with {:ok, client} <- open(connection) do
         items = items(today)
@@ -375,6 +443,9 @@ defmodule QuantumBilling.Calendars do
   end
 
   # Fixed sentences: a server's own error text might carry a credential.
+  defp problem(:former_owner),
+    do: "The owner who connected this calendar is no longer an owner of this business."
+
   defp problem(:reauthorize), do: "Google no longer accepts this connection. Connect it again."
   defp problem(:unauthorized), do: "The calendar refused the saved login. Connect it again."
   defp problem(:blocked), do: "The calendar address points inside the server's own network."

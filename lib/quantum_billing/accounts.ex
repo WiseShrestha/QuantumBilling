@@ -242,8 +242,12 @@ defmodule QuantumBilling.Accounts do
             Repo.rollback(:last_owner)
           else
             case change_role(membership, role) do
-              {:ok, updated} -> updated
-              {:error, changeset} -> Repo.rollback(changeset)
+              {:ok, updated} ->
+                QuantumBilling.Calendars.disconnect_member(business, user.id)
+                updated
+
+              {:error, changeset} ->
+                Repo.rollback(changeset)
             end
           end
 
@@ -277,20 +281,18 @@ defmodule QuantumBilling.Accounts do
         nil ->
           Repo.rollback(:not_a_member)
 
-        %Membership{role: "owner"} = membership ->
-          if count_owners(business) <= 1 do
+        membership ->
+          if membership.role == "owner" and count_owners(business) <= 1 do
             Repo.rollback(:last_owner)
-          else
-            case Repo.delete(membership) do
-              {:ok, deleted} -> deleted
-              {:error, changeset} -> Repo.rollback(changeset)
-            end
           end
 
-        membership ->
           case Repo.delete(membership) do
-            {:ok, deleted} -> deleted
-            {:error, changeset} -> Repo.rollback(changeset)
+            {:ok, deleted} ->
+              QuantumBilling.Calendars.disconnect_member(business, user.id)
+              deleted
+
+            {:error, changeset} ->
+              Repo.rollback(changeset)
           end
       end
     end)

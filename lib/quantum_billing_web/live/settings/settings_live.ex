@@ -456,6 +456,9 @@ defmodule QuantumBillingWeb.SettingsLive do
           |> put_flash(:info, "CalDAV calendar connected. Your deadlines are on their way.")
           |> assign_calendars(:integrations)
 
+        {:error, :not_owner} ->
+          put_flash(socket, :error, "Only a current owner can connect a calendar.")
+
         {:error, %Ecto.Changeset{} = changeset} ->
           assign_caldav_form(socket, changeset)
       end

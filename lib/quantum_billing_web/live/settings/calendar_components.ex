@@ -175,6 +175,9 @@ defmodule QuantumBillingWeb.CalendarComponents do
 
   defp connection_status(assigns) do
     ~H"""
+    <p :if={@connection.connected_by} class="mt-3 text-xs text-base-content/70">
+      Connected by {@connection.connected_by.username || @connection.connected_by.email}
+    </p>
     <p
       :if={@connection.last_error}
       id={"calendar-error-#{@connection.provider}"}

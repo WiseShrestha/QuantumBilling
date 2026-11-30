@@ -21,7 +21,7 @@ defmodule QuantumBilling.CalendarsTest do
 
   setup do
     Req.Test.set_req_test_to_shared()
-    scope = %{Scope.for_user(user_fixture()) | business: Businesses.default!()}
+    scope = %{Scope.for_user(owner_fixture()) | business: Businesses.default!()}
     %{scope: scope}
   end
 
@@ -176,6 +176,43 @@ defmodule QuantumBilling.CalendarsTest do
 
       assert link.etag == "\"abc\""
       assert link.external_id =~ @url
+    end
+
+    test "removing an owner stops deliveries and clears event links", %{scope: scope} do
+      assert_disconnects(scope, fn ->
+        QuantumBilling.Accounts.remove_member(scope.business, scope.user)
+      end)
+    end
+
+    test "demoting an owner stops deliveries and clears event links", %{scope: scope} do
+      assert_disconnects(scope, fn ->
+        QuantumBilling.Accounts.set_role(scope.business, scope.user, "staff")
+      end)
+    end
+
+    defp assert_disconnects(scope, change_membership) do
+      owner_fixture()
+      connection = connect_caldav(scope)
+      task(scope)
+      flush()
+      assert Repo.exists?(EventLink)
+
+      assert {:ok, _membership} = change_membership.()
+      refute Repo.get(Connection, connection.id)
+      refute Repo.exists?(EventLink)
+      assert :ok = Calendars.sync(connection)
+      assert :ok = Calendars.sync_all()
+      refute_received {:caldav, _, _, _, _}
+    end
+
+    test "records why an existing orphaned connection cannot sync", %{scope: scope} do
+      connection = connect_caldav(scope)
+      membership = Businesses.get_membership(scope.user, scope.business.id)
+      Repo.delete!(membership)
+      assert {:error, message} = Calendars.sync_all()
+      assert message =~ "no longer an owner"
+      assert Repo.get!(Connection, connection.id).last_error == message
+      refute_received {:caldav, _, _, _, _}
     end
 
     test "changing a task sends it again under the same address", %{scope: scope} do
@@ -409,6 +446,27 @@ defmodule QuantumBilling.CalendarsTest do
       stub_google(self())
       {:ok, connection} = Calendars.connect_google(scope, "the-code", "https://app.test/callback")
       connection
+    end
+
+    test "demotion disconnects Google and preserves another owner's calendar and the feed", %{
+      scope: scope
+    } do
+      other_scope = %{scope | user: owner_fixture()}
+      google = connect_google(scope)
+      caldav = connect_caldav(other_scope)
+      {:ok, feed_token} = Calendars.regenerate_feed(scope)
+
+      assert {:ok, _} = QuantumBilling.Accounts.set_role(scope.business, scope.user, "staff")
+      refute Repo.get(Connection, google.id)
+      assert Repo.get!(Connection, caldav.id).connected_by_id == other_scope.user.id
+      assert {:ok, _} = Calendars.feed(scope.business.slug, feed_token)
+
+      stub_google(self())
+
+      assert {:error, :not_owner} =
+               Calendars.connect_google(scope, "late-code", "https://app.test/callback")
+
+      refute Repo.get_by(Connection, provider: "google")
     end
 
     test "the code becomes an encrypted refresh token", %{scope: scope} do
