@@ -54,7 +54,9 @@ defmodule QuantumBillingWeb.SettingsLive do
      |> allow_upload(:logo,
        accept: Uploads.accepted_extensions(),
        max_entries: 1,
-       max_file_size: Uploads.max_bytes()
+       max_file_size: Uploads.max_bytes(),
+       auto_upload: true,
+       progress: &handle_logo_progress/3
      )
      |> allow_upload(:backup_file,
        accept: ~w(.json),
@@ -355,7 +357,6 @@ defmodule QuantumBillingWeb.SettingsLive do
   end
 
   def handle_event("save", %{"organization" => params}, socket) do
-    {params, socket} = put_uploaded_logo(params, socket)
     params = restrict_params(params, socket)
 
     case Settings.update_section(socket.assigns.organization, params, socket.assigns.section) do
@@ -377,10 +378,12 @@ defmodule QuantumBillingWeb.SettingsLive do
 
   def handle_event("remove_logo", _params, socket) do
     organization = socket.assigns.organization
-    delete_logo_file(organization.doc_logo_path)
+    previous = organization.doc_logo_path
 
     case Settings.update_section(organization, %{"doc_logo_path" => nil}, :customization) do
       {:ok, organization} ->
+        delete_logo_file(previous)
+
         {:noreply,
          socket
          |> assign_organization(organization)
@@ -419,6 +422,8 @@ defmodule QuantumBillingWeb.SettingsLive do
       {:noreply, put_flash(socket, :error, "Only owners can archive the business.")}
     end
   end
+
+  def handle_event("validate_logo", _params, socket), do: {:noreply, socket}
 
   def handle_event("cancel_logo", %{"ref" => ref}, socket) do
     {:noreply, cancel_upload(socket, :logo, ref)}
@@ -737,22 +742,25 @@ defmodule QuantumBillingWeb.SettingsLive do
     end
   end
 
-  defp put_uploaded_logo(params, socket) do
-    previous = socket.assigns.organization.doc_logo_path
+  defp handle_logo_progress(:logo, %{done?: true} = entry, socket) do
+    organization = Settings.get_organization()
 
-    case consume_uploaded_entries(socket, :logo, &store_logo/2) do
-      [{:ok, path}] ->
-        # Unlink the old file only once the new one is on disk.
-        if previous && previous != path, do: delete_logo_file(previous)
-        {Map.put(params, "doc_logo_path", path), socket}
+    with {:ok, path} <-
+           consume_uploaded_entry(socket, entry, fn meta -> store_logo(meta, entry) end),
+         {:ok, saved} <-
+           Settings.update_section(organization, %{"doc_logo_path" => path}, :customization) do
+      if organization.doc_logo_path != path, do: delete_logo_file(organization.doc_logo_path)
+      {:noreply, socket |> assign_organization(saved) |> put_flash(:info, "Logo updated.")}
+    else
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, "The logo #{message}.")}
 
-      [{:error, message}] ->
-        {params, put_flash(socket, :error, "The logo #{message}.")}
-
-      [] ->
-        {params, socket}
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "The logo could not be saved.")}
     end
   end
+
+  defp handle_logo_progress(:logo, _entry, socket), do: {:noreply, socket}
 
   defp store_logo(%{path: path}, entry) do
     {:ok, Uploads.store(path, entry.client_type)}
@@ -884,7 +892,7 @@ defmodule QuantumBillingWeb.SettingsLive do
       >
         <.header>
           {section(@section).title}
-          <:actions :if={@form}>
+          <:actions :if={@form && @section != :customization}>
             <button
               type="submit"
               phx-disable-with="Saving…"
@@ -1174,7 +1182,47 @@ defmodule QuantumBillingWeb.SettingsLive do
   # The settings as typed so far, for the live number preview.
   defp numbering(form), do: Ecto.Changeset.apply_changes(form.source)
 
-  # Read-only: staff see it too. Each edit lives in the section that owns it.
+  defp logo_upload(assigns) do
+    ~H"""
+    <form id="company-logo-upload" phx-change="validate_logo" aria-live="polite">
+      <label class={[secondary_button_class(), "relative cursor-pointer focus-within:ring-2"]}>
+        <.icon name="hero-photo" class="size-4" /> {@label}
+        <.live_file_input
+          upload={@upload}
+          aria-label="Upload company logo"
+          class="absolute inset-0 w-full cursor-pointer opacity-0"
+        />
+      </label>
+      <div :for={entry <- @upload.entries} class="mt-2 flex items-center gap-2 text-xs">
+        <span class="truncate text-base-content/60">{entry.client_name}</span>
+        <span class="text-base-content/45">{entry.progress}%</span>
+        <button
+          type="button"
+          phx-click="cancel_logo"
+          phx-value-ref={entry.ref}
+          class="text-error hover:underline"
+        >
+          Cancel
+        </button>
+      </div>
+
+      <p
+        :for={
+          error <-
+            Enum.uniq(
+              upload_errors(@upload) ++ Enum.flat_map(@upload.entries, &upload_errors(@upload, &1))
+            )
+        }
+        role="alert"
+        class="mt-1 flex items-center gap-1 text-2xs text-error"
+      >
+        <.icon name="hero-exclamation-circle" class="size-3.5 shrink-0" />{upload_message(error)}
+      </p>
+    </form>
+    """
+  end
+
+  # Staff can also open the profile and update the company logo.
   defp render_panel(%{section: :company} = assigns) do
     assigns =
       assigns
@@ -1214,14 +1262,10 @@ defmodule QuantumBillingWeb.SettingsLive do
           </p>
         </div>
 
-        <.link
-          navigate={~p"/settings/customization"}
-          id="company-edit-designs"
-          class={secondary_button_class()}
-        >
-          <.icon name="hero-photo" class="size-4" />
-          {if @organization.doc_logo_path, do: "Change logo", else: "Add logo"}
-        </.link>
+        <.logo_upload
+          upload={@uploads.logo}
+          label={if @organization.doc_logo_path, do: "Change logo", else: "Add logo"}
+        />
       </section>
 
       <section id="company-details" class="py-5">
@@ -1999,13 +2043,12 @@ defmodule QuantumBillingWeb.SettingsLive do
   defp render_panel(%{section: :customization} = assigns) do
     ~H"""
     <div class="space-y-4">
-      <.form :let={f} for={@form} id="settings-form" phx-change="validate" phx-submit="save">
+      <div>
         <h3 class="text-sm font-semibold tracking-tight">Logo</h3>
 
         <p class="mt-1 text-sm text-base-content/60">
           Used by every template. Falls back to the QuantumBilling mark while empty.
         </p>
-        <input type="hidden" name={f[:doc_logo_path].name} value={f[:doc_logo_path].value} />
         <div class="mt-3 flex flex-wrap items-center gap-3">
           <span
             :if={@organization.doc_logo_path}
@@ -2014,11 +2057,10 @@ defmodule QuantumBillingWeb.SettingsLive do
             <img src={@logo_src} alt="Current logo" class="max-h-10 max-w-full" />
           </span>
 
-          <label class={[secondary_button_class(), "cursor-pointer"]}>
-            <.icon name="hero-arrow-up-tray" class="size-4" /> {if @organization.doc_logo_path,
-              do: "Replace",
-              else: "Upload"} <.live_file_input upload={@uploads.logo} class="hidden" />
-          </label>
+          <.logo_upload
+            upload={@uploads.logo}
+            label={if @organization.doc_logo_path, do: "Replace", else: "Upload"}
+          />
 
           <button
             :if={@organization.doc_logo_path}
@@ -2033,27 +2075,7 @@ defmodule QuantumBillingWeb.SettingsLive do
         <p class="mt-1 text-2xs text-base-content/45">
           PNG, JPEG, GIF or WebP, up to {div(Uploads.max_bytes(), 1_000_000)}MB.
         </p>
-
-        <div :for={entry <- @uploads.logo.entries} class="mt-2 flex items-center gap-2 text-xs">
-          <span class="truncate text-base-content/60">{entry.client_name}</span>
-          <span class="text-base-content/45">{entry.progress}%</span>
-          <button
-            type="button"
-            phx-click="cancel_logo"
-            phx-value-ref={entry.ref}
-            class="text-error hover:underline"
-          >
-            Cancel
-          </button>
-        </div>
-
-        <p
-          :for={error <- upload_errors(@uploads.logo)}
-          class="mt-1 flex items-center gap-1 text-2xs text-error"
-        >
-          <.icon name="hero-exclamation-circle" class="size-3.5 shrink-0" />{upload_message(error)}
-        </p>
-      </.form>
+      </div>
       <hr class="border-base-300" />
       <div>
         <div class="mb-3 flex items-center justify-between gap-3">

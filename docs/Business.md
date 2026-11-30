@@ -76,7 +76,7 @@ Settings are divided into independently saved sections. A change in one section 
 
 | Section | Business information maintained |
 | --- | --- |
-| Company profile | Read-only summary of the business: logo, names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to the sections that edit them. `/settings` opens here. |
+| Company profile | Choose **Add logo** or **Change logo** to upload a company image. It saves automatically. The profile also shows names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to edit them. `/settings` opens here. |
 | General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. |
 | Invoice | Number prefix, next number, number padding, default due days, default terms, and the bank details (account name, bank, account number, IFSC, branch) printed by a design's Payment details block. |
 | E-Way Bill | Default transport mode, transporter identifier, value threshold, and an auto-generate preference. Hidden for a VAT business. |

@@ -116,7 +116,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert has_element?(view, "#company-member-count")
       assert has_element?(view, "#company-danger #company-archive[data-confirm]")
       assert has_element?(view, "#company-edit-details[href='/settings/general']")
-      assert has_element?(view, "#company-edit-designs[href='/settings/customization']")
+      assert has_element?(view, "#company-logo-upload input[type=file]")
       refute has_element?(view, "#settings-form")
     end
 
@@ -929,10 +929,10 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
     # The whole point of the upload is a file that survives the request and is
     # then servable, so this asserts on disk rather than on markup.
     test "uploading a logo stores the file and records its path", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/settings/customization")
+      {:ok, view, _html} = live(conn, ~p"/settings/company")
 
       logo =
-        file_input(view, "#settings-form", :logo, [
+        file_input(view, "#company-logo-upload", :logo, [
           %{
             name: "logo.png",
             content: png(),
@@ -940,9 +940,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
           }
         ])
 
-      assert render_upload(logo, "logo.png") =~ "100%"
-
-      view |> form("#settings-form", %{"organization" => %{}}) |> render_submit()
+      assert render_upload(logo, "logo.png") =~ "Logo updated."
 
       path = Settings.get_organization().doc_logo_path
       QuantumBilling.DataCase.remove_upload_on_exit(path)
@@ -951,19 +949,73 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert File.exists?(Path.join(QuantumBilling.Uploads.directory(), Path.basename(path)))
 
       # And it reaches the document, not just the database.
-      assert render(view) =~ path
+      assert has_element?(view, "#company-logo[src^='data:image/png']")
+    end
+
+    test "explains size and type validation errors in the picker", %{conn: conn} do
+      for {name, type, bytes, message} <- [
+            {"large.png", "image/png",
+             :binary.copy(<<0>>, QuantumBilling.Uploads.max_bytes() + 1), "larger than 2MB"},
+            {"notes.txt", "text/plain", "notes", "PNG, JPEG, GIF or WebP"}
+          ] do
+        {:ok, view, _} = live(conn, ~p"/settings")
+
+        upload =
+          file_input(view, "#company-logo-upload", :logo, [
+            %{name: name, type: type, content: bytes}
+          ])
+
+        assert {:error, _} = render_upload(upload, name)
+        assert has_element?(view, "#company-logo-upload [role=alert]", message)
+      end
+    end
+
+    test "a rejected image reports the reason without changing the logo", %{conn: conn} do
+      {:ok, view, _} = live(conn, ~p"/settings")
+
+      upload =
+        file_input(view, "#company-logo-upload", :logo, [
+          %{name: "empty.png", content: "not an image", type: "image/png"}
+        ])
+
+      assert render_upload(upload, "empty.png") =~ "does not look like a image/png image"
+      assert is_nil(Settings.get_organization().doc_logo_path)
+    end
+
+    @tag :tmp_dir
+    test "an unavailable upload directory reports the storage error", %{conn: conn, tmp_dir: dir} do
+      saved = Application.fetch_env(:quantum_billing, :uploads_dir)
+      file = Path.join(dir, "ordinary-file")
+      File.write!(file, "")
+      Application.put_env(:quantum_billing, :uploads_dir, Path.join(file, "uploads"))
+
+      on_exit(fn ->
+        case saved do
+          {:ok, previous} -> Application.put_env(:quantum_billing, :uploads_dir, previous)
+          :error -> Application.delete_env(:quantum_billing, :uploads_dir)
+        end
+      end)
+
+      {:ok, view, _} = live(conn, ~p"/settings")
+
+      upload =
+        file_input(view, "#company-logo-upload", :logo, [
+          %{name: "logo.png", content: png(), type: "image/png"}
+        ])
+
+      assert render_upload(upload, "logo.png") =~ "could not be saved"
+      assert is_nil(Settings.get_organization().doc_logo_path)
     end
 
     test "removing a logo unlinks only this business's copy", %{conn: conn, user: owner} do
       {:ok, view, _html} = live(conn, ~p"/settings/customization")
 
       logo =
-        file_input(view, "#settings-form", :logo, [
+        file_input(view, "#company-logo-upload", :logo, [
           %{name: "l.png", content: png(), type: "image/png"}
         ])
 
       render_upload(logo, "l.png")
-      view |> form("#settings-form", %{"organization" => %{}}) |> render_submit()
 
       path = Settings.get_organization().doc_logo_path
       on_disk = Path.join(QuantumBilling.Uploads.directory(), Path.basename(path))
