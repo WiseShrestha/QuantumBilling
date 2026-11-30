@@ -1,5 +1,5 @@
 defmodule QuantumBilling.UploadsTest do
-  use ExUnit.Case, async: true
+  use QuantumBilling.DataCase, async: false
 
   alias QuantumBilling.Uploads
 
@@ -18,15 +18,10 @@ defmodule QuantumBilling.UploadsTest do
     %{source: source}
   end
 
-  defp cleanup(path) do
-    on_exit(fn -> Uploads.delete(path) end)
-    path
-  end
-
   describe "store/2" do
     test "writes the file and returns a servable path", %{source: source} do
       assert {:ok, path} = Uploads.store(source, "image/png")
-      cleanup(path)
+      remove_upload_on_exit(path)
 
       assert String.starts_with?(path, "/uploads/")
       assert String.ends_with?(path, ".png")
@@ -38,7 +33,7 @@ defmodule QuantumBilling.UploadsTest do
     # The name comes from the contents, so the same image twice is one file.
     test "is idempotent for identical contents", %{source: source} do
       assert {:ok, first} = Uploads.store(source, "image/png")
-      cleanup(first)
+      remove_upload_on_exit(first)
       assert {:ok, second} = Uploads.store(source, "image/png")
 
       assert first == second
@@ -46,10 +41,10 @@ defmodule QuantumBilling.UploadsTest do
 
     test "names the file from its contents, not from the uploaded filename", %{source: source} do
       assert {:ok, path} = Uploads.store(source, "image/png")
-      cleanup(path)
+      remove_upload_on_exit(path)
 
       refute path =~ "upload-"
-      assert Path.basename(path, ".png") =~ ~r/^[0-9a-f]{32}$/
+      assert Path.basename(path, ".png") =~ ~r/^biz_1-[0-9a-f]{32}$/
     end
 
     test "refuses a content type it will not serve", %{source: source} do
@@ -125,7 +120,7 @@ defmodule QuantumBilling.UploadsTest do
         on_exit(fn -> File.rm(path) end)
 
         assert {:ok, stored} = Uploads.store(path, type), "#{type} was refused"
-        cleanup(stored)
+        remove_upload_on_exit(stored)
         assert String.ends_with?(stored, extension)
       end
     end
@@ -139,6 +134,40 @@ defmodule QuantumBilling.UploadsTest do
 
       assert Uploads.delete(path) == :ok
       refute File.exists?(on_disk)
+    end
+
+    test "identical uploads belong to separate businesses", %{source: source} do
+      {:ok, other} =
+        QuantumBilling.Businesses.create(QuantumBilling.AccountsFixtures.owner_fixture(), %{
+          name: "Second Firm"
+        })
+
+      {:ok, first} = Uploads.store(source, "image/png")
+
+      second =
+        Repo.with_business(other, fn ->
+          {:ok, path} = Uploads.store(source, "image/png")
+          remove_upload_on_exit(path)
+          assert :ok = QuantumBilling.DesignAssets.record(path)
+          path
+        end)
+
+      refute first == second
+      assert :ok = Uploads.delete(first)
+      assert :ok = Uploads.delete(second)
+      assert :error = Uploads.locate(Path.basename(first))
+      assert {:ok, file, "image/png"} = Uploads.locate(Path.basename(second))
+      assert File.read!(file) == @png
+    end
+
+    test "retains a readable legacy file after removal" do
+      name = Base.encode16(:crypto.strong_rand_bytes(16), case: :lower) <> ".png"
+      File.mkdir_p!(Uploads.directory())
+      file = Path.join(Uploads.directory(), name)
+      File.write!(file, @png)
+      on_exit(fn -> File.rm(file) end)
+      assert :ok = Uploads.delete("/uploads/" <> name)
+      assert {:ok, ^file, "image/png"} = Uploads.locate(name)
     end
 
     test "treats an already-missing file as success" do

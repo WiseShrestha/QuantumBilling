@@ -893,7 +893,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
 
       assert template.name == "Letterhead"
       assert QuantumBilling.DesignAssets.owned?(background)
-      on_exit(fn -> QuantumBilling.Uploads.delete(background) end)
+      QuantumBilling.DataCase.remove_upload_on_exit(background)
     end
 
     test "making another design default swaps which one is", %{conn: conn} do
@@ -945,7 +945,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       view |> form("#settings-form", %{"organization" => %{}}) |> render_submit()
 
       path = Settings.get_organization().doc_logo_path
-      on_exit(fn -> QuantumBilling.Uploads.delete(path) end)
+      QuantumBilling.DataCase.remove_upload_on_exit(path)
 
       assert String.starts_with?(path, "/uploads/")
       assert File.exists?(Path.join(QuantumBilling.Uploads.directory(), Path.basename(path)))
@@ -954,7 +954,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert render(view) =~ path
     end
 
-    test "removing a logo clears the setting and unlinks the file", %{conn: conn} do
+    test "removing a logo unlinks only this business's copy", %{conn: conn, user: owner} do
       {:ok, view, _html} = live(conn, ~p"/settings/customization")
 
       logo =
@@ -969,10 +969,32 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       on_disk = Path.join(QuantumBilling.Uploads.directory(), Path.basename(path))
       assert File.exists?(on_disk)
 
+      {:ok, other} = QuantumBilling.Businesses.create(owner, %{name: "Second Firm"})
+
+      other_path =
+        QuantumBilling.Repo.with_business(other, fn ->
+          {:ok, uploaded} = QuantumBilling.Uploads.store(on_disk, "image/png")
+
+          {:ok, _} =
+            Settings.update_section(
+              Settings.get_organization(),
+              %{"doc_logo_path" => uploaded},
+              :customization
+            )
+
+          QuantumBilling.DataCase.remove_upload_on_exit(uploaded)
+          uploaded
+        end)
+
       view |> element("button[phx-click=remove_logo]") |> render_click()
 
       assert Settings.get_organization().doc_logo_path == nil
       refute File.exists?(on_disk)
+
+      QuantumBilling.Repo.with_business(other, fn ->
+        assert Settings.get_organization().doc_logo_path == other_path
+        assert {:ok, _, "image/png"} = QuantumBilling.Uploads.locate(Path.basename(other_path))
+      end)
     end
 
     # Each card is a real render of the design, not a name in a list, so a

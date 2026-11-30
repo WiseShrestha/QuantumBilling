@@ -2,7 +2,7 @@ defmodule QuantumBilling.DesignAssets do
   @moduledoc """
   Which uploaded images belong to the current business.
 
-  Upload names are content hashes, so a path says nothing about its owner.
+  Business-prefixed and legacy upload names both require an ownership check.
   Everything that serves or inlines an image checks `owned?/1`: the logo, or
   an image recorded here on upload.
   """
@@ -13,7 +13,7 @@ defmodule QuantumBilling.DesignAssets do
   alias QuantumBilling.Repo
   alias QuantumBilling.Settings
 
-  @path_format ~r"\A/uploads/[a-z0-9]{8,64}\.(png|jpg|gif|webp)\z"
+  @path_format ~r"\A/uploads/(?:biz_[1-9][0-9]*-[0-9a-f]{32}|[a-z0-9]{8,64})\.(png|jpg|gif|webp)\z"
 
   @doc "Whether `path` has the shape of a stored upload. Says nothing about ownership."
   def path?(path) when is_binary(path), do: Regex.match?(@path_format, path)
@@ -35,7 +35,7 @@ defmodule QuantumBilling.DesignAssets do
   end
 
   @doc """
-  Whether `path` is one of this business's design images. Files are shared by hash, so check before deleting.
+  Whether `path` is one of this business's design images. A logo may also be used as a design asset.
   """
   def recorded?(path) when is_binary(path),
     do: Repo.exists?(from a in DesignAsset, where: a.path == ^path)
