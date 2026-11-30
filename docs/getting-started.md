@@ -2,6 +2,12 @@
 
 This guide covers local development, migrations, the seed account, and login. See [configuration](configuration.md) for environment variables and [database](database.md) for table ownership.
 
+## Quick try with Docker
+
+Follow the [README Docker quick start](../README.md#quick-try-with-docker) to generate local secrets, start Compose, and open [http://localhost:4000](http://localhost:4000). It also covers creating a demo admin without setting up email.
+
+For deployment instructions, see the [Docker Compose guide](deployment.md#docker-compose) and the [Coolify guide](deployment-coolify.md).
+
 ## How business data is laid out
 
 Migrations keep each business's data in a `biz_<id>` schema; accounts and the business registry stay in `public`. Authenticated pages select a business through the session/picker, public links and callbacks name it by slug, and background jobs carry it in their arguments. A fresh database always has business 1 (`main`, `biz_1`), and the seed file writes into it. See [architecture](technical-architecture.md#multi-business-model) for how each entry point selects its business.

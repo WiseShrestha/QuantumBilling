@@ -139,11 +139,52 @@ The screenshots show release v0.1.0 with fictional demo data. The IRNs and e-way
 
 ## Run locally
 
-### 1. Install the prerequisites
+### Quick try with Docker
+
+For a local trial, use Docker with the Compose plugin, Git, and OpenSSL. Clone the repository in a Bash-compatible shell.
+
+```bash
+git clone https://github.com/phravins/QuantumBilling.git
+cd QuantumBilling
+```
+
+Generate `.env` once in the fresh checkout. Keep it for later starts so the database password and encryption keys stay the same.
+
+```bash
+(umask 077; set -o noclobber; cat > .env <<EOF
+DATABASE_USER=quantum
+DATABASE_PASSWORD=$(openssl rand -hex 24)
+SECRET_KEY_BASE=$(openssl rand -base64 48)
+TOTP_ENCRYPTION_KEY=$(openssl rand -base64 48)
+SECRETS_ENCRYPTION_KEY=$(openssl rand -base64 48)
+PHX_HOST=localhost
+EOF
+)
+```
+
+To create a demo admin, add `SEED_ADMIN_EMAIL`, `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` to `.env` before starting. Use the values and password requirements under [Seed login](#seed-login).
+
+```bash
+docker compose up -d --build
+```
+
+The first build takes a few minutes to install Chromium and compile the app and assets. Check startup with `docker compose ps`. Once the app is healthy, open [http://localhost:4000](http://localhost:4000).
+
+If you configured a demo admin, run the seed command below. Then sign in with its email and password.
+
+```bash
+docker compose exec app bin/quantum_billing eval 'Application.ensure_all_started(:quantum_billing); QuantumBilling.Release.seed()'
+```
+
+See the [Docker Compose deployment guide](docs/deployment.md#docker-compose) or the [Coolify guide](docs/deployment-coolify.md) for production setup.
+
+### Native development setup
+
+#### 1. Install the prerequisites
 
 You need Elixir 1.18.3 / Erlang OTP 27, PostgreSQL 16, and Chromium for PDF generation. The project declares Elixir `~> 1.17`; the [stack guide](docs/tech-stack.md) explains the pinned versions.
 
-### 2. Create your `.env` file
+#### 2. Create your `.env` file
 
 Copy the template **only if `.env` does not already exist**:
 
@@ -157,7 +198,7 @@ In `.env`:
 - Fill `SECRET_KEY_BASE`, `TOTP_ENCRYPTION_KEY` and `SECRETS_ENCRYPTION_KEY`, generating a separate value for each with `openssl rand -base64 48`.
 - On an existing installation, keep the encryption keys you already have.
 
-### 3. Set up and start the app
+#### 3. Set up and start the app
 
 ```bash
 mix deps.get       # download the Elixir dependencies
@@ -170,11 +211,11 @@ mix phx.server     # start the app on port 4000
 
 `mix ecto.migrate` applies the public migrations, then the tenant migrations to every business schema. Read the [database guide](docs/database.md) before you migrate an existing installation.
 
-### 4. Sign in
+#### 4. Sign in
 
 Open [http://localhost:4000/users/log-in](http://localhost:4000/users/log-in). The [setup guide](docs/getting-started.md) covers registration and seeding.
 
-### Seed login
+#### Seed login
 
 No password is shared or hard-coded. Set these in your local `.env` before seeding:
 
