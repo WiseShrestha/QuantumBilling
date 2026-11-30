@@ -81,15 +81,14 @@ defmodule QuantumBillingWeb.InvoiceDocumentPdfTest do
   end
 
   describe "inline_logo/1" do
-    test "passes through what it cannot or should not inline" do
+    test "preserves external URLs and omits missing uploads" do
       assert InvoicePdfGenerator.inline_logo(nil) == nil
 
       assert InvoicePdfGenerator.inline_logo("https://cdn.example.test/logo.png") ==
                "https://cdn.example.test/logo.png"
 
       # Missing file: the document still has to render.
-      assert InvoicePdfGenerator.inline_logo("/uploads/does-not-exist.png") ==
-               "/uploads/does-not-exist.png"
+      assert is_nil(InvoicePdfGenerator.inline_logo("/uploads/does-not-exist.png"))
     end
   end
 
