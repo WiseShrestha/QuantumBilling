@@ -1005,6 +1005,7 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       QuantumBilling.DataCase.remove_upload_on_exit(path)
 
       assert String.starts_with?(path, "/uploads/")
+      assert :ok = QuantumBilling.DesignAssets.delete_unreferenced(path)
       assert File.exists?(Path.join(QuantumBilling.Uploads.directory(), Path.basename(path)))
 
       # And it reaches the document, not just the database.
