@@ -361,7 +361,9 @@ defmodule QuantumBillingWeb.SettingsLive do
   def handle_event("save", %{"organization" => params}, socket) do
     params = restrict_params(params, socket)
 
-    case Settings.update_section(socket.assigns.organization, params, socket.assigns.section) do
+    case Settings.update_section(socket.assigns.organization, params, socket.assigns.section,
+           scope: socket.assigns.current_scope
+         ) do
       {:ok, organization} ->
         {:noreply,
          socket
@@ -640,6 +642,13 @@ defmodule QuantumBillingWeb.SettingsLive do
 
   defp restrict_params(params, %{assigns: %{section: :tax, current_scope: scope}}) do
     if Scope.owner?(scope), do: params, else: Map.drop(params, @owner_tax_fields)
+  end
+
+  defp restrict_params(params, %{assigns: %{section: section, current_scope: scope}})
+       when section in [:invoice, :integrations] do
+    if Scope.owner?(scope),
+      do: params,
+      else: Map.drop(params, Enum.map(Settings.payee_fields(), &Atom.to_string/1))
   end
 
   defp restrict_params(params, _socket), do: params
@@ -1627,24 +1636,44 @@ defmodule QuantumBillingWeb.SettingsLive do
             <p class="text-xs text-base-content/60">
               Shown by the Payment Details block in your invoice designs. The UPI ID and its QR code come from Integrations.
             </p>
+            <p :if={!Scope.owner?(@current_scope)} class="mt-1 text-xs text-base-content/60">
+              Only business owners can change these details.
+            </p>
           </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <.field
             field={f[:bank_account_name]}
+            readonly={!Scope.owner?(@current_scope)}
             label="Account Name"
             placeholder="Acme Traders Pvt Ltd"
           />
-          <.field field={f[:bank_name]} label="Bank" placeholder="HDFC Bank" />
+          <.field
+            field={f[:bank_name]}
+            readonly={!Scope.owner?(@current_scope)}
+            label="Bank"
+            placeholder="HDFC Bank"
+          />
           <.field
             field={f[:bank_account_number]}
+            readonly={!Scope.owner?(@current_scope)}
             label="Account Number"
             inputmode="numeric"
             autocomplete="off"
           />
-          <.field field={f[:bank_ifsc]} label="IFSC" placeholder="HDFC0001234" />
-          <.field field={f[:bank_branch]} label="Branch" placeholder="MG Road, Bengaluru" />
+          <.field
+            field={f[:bank_ifsc]}
+            readonly={!Scope.owner?(@current_scope)}
+            label="IFSC"
+            placeholder="HDFC0001234"
+          />
+          <.field
+            field={f[:bank_branch]}
+            readonly={!Scope.owner?(@current_scope)}
+            label="Branch"
+            placeholder="MG Road, Bengaluru"
+          />
         </div>
       </section>
     </.form>
@@ -2326,12 +2355,14 @@ defmodule QuantumBillingWeb.SettingsLive do
         <div class="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <.field
             field={f[:upi_vpa]}
+            readonly={!Scope.owner?(@current_scope)}
             label="UPI ID (VPA)"
             placeholder="yourbusiness@okhdfcbank"
             hint="A UPI ID from your bank or PSP — not an email address."
           />
           <.field
             field={f[:upi_payee_name]}
+            readonly={!Scope.owner?(@current_scope)}
             label="Payee Name (optional)"
             placeholder="Shown while the payer confirms"
           />

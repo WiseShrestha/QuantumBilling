@@ -72,7 +72,7 @@ Each account sees a short onboarding flow at `/onboarding` once, on its next sig
 
 ## 4. Configure the firm before invoicing
 
-Settings are divided into independently saved sections. A change in one section is validated against that section's fields.
+Settings are divided into independently saved sections. A change in one section is validated against that section's fields. Only business owners can change the bank or UPI details shown to customers. Payee changes notify the owners and appear in the audit log with account numbers masked.
 
 | Section | Business information maintained |
 | --- | --- |

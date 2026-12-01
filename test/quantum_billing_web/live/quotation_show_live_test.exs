@@ -233,7 +233,8 @@ defmodule QuantumBillingWeb.QuotationShowLiveTest do
         Settings.update_section(
           Settings.get_organization(),
           %{"upi_vpa" => "abcsolutions@okhdfc", "upi_payee_name" => "ABC Solutions"},
-          :integrations
+          :integrations,
+          scope: QuantumBilling.AccountsFixtures.owner_scope_fixture()
         )
 
       quotation = quotation_fixture(scope)
