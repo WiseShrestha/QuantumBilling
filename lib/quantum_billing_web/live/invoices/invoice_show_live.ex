@@ -169,11 +169,11 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
 
   def handle_event("generate_payment_link", _params, socket) do
     case QuantumBilling.Payments.generate_payment_link(socket.assigns.invoice) do
-      {:ok, updated_invoice} ->
+      {:ok, _updated_invoice} ->
         {:noreply,
          socket
          |> put_flash(:info, "Razorpay / UPI Payment link generated successfully!")
-         |> assign(:invoice, updated_invoice)}
+         |> refresh_invoice()}
 
       {:error, :unsupported_currency} ->
         {:noreply,

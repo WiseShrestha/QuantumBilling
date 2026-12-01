@@ -869,13 +869,14 @@ defmodule QuantumBilling.Invoices do
 
   # Locked and re-read, as Payments.reconcile_payment/3 does, so a payment that
   # lands at the same moment cannot be overwritten by the cancel, or the reverse.
-  defp mark_cancelled(%Invoice{id: id} = invoice) do
+  defp mark_cancelled(%Invoice{id: id}) do
     Repo.transaction(fn ->
-      case Repo.one(from(i in Invoice, where: i.id == ^id, lock: "FOR UPDATE", select: i.status)) do
-        "Paid" -> Repo.rollback(:paid)
-        "Credited" -> Repo.rollback(:credited)
-        "Cancelled" -> Repo.rollback(:already_cancelled)
-        _open -> cancel_unless_billed(invoice)
+      case Repo.one(from(i in Invoice.kept(), where: i.id == ^id, lock: "FOR UPDATE")) do
+        %{status: "Paid"} -> Repo.rollback(:paid)
+        %{status: "Credited"} -> Repo.rollback(:credited)
+        %{status: "Cancelled"} -> Repo.rollback(:already_cancelled)
+        nil -> Repo.rollback(:not_found)
+        invoice -> cancel_unless_billed(invoice)
       end
     end)
   end

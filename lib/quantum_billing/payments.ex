@@ -78,39 +78,55 @@ defmodule QuantumBilling.Payments do
 
   Refused with `:already_paid`, `:credited`, `:cancelled` or `:unsupported_currency`.
   """
-  def generate_payment_link(%Invoice{} = invoice) do
+  def generate_payment_link(%Invoice{id: nil}), do: {:error, :not_found}
+
+  def generate_payment_link(%Invoice{id: id}) do
+    Repo.transact(fn ->
+      from(i in Invoice.kept(), where: i.id == ^id, lock: "FOR UPDATE")
+      |> Repo.one()
+      |> generate_locked_payment_link()
+    end)
+  end
+
+  defp generate_locked_payment_link(nil), do: {:error, :not_found}
+
+  defp generate_locked_payment_link(invoice) do
     cond do
-      invoice.status == "Paid" -> {:error, :already_paid}
-      invoice.status == "Credited" -> {:error, :credited}
-      invoice.status == "Cancelled" -> {:error, :cancelled}
-      not online_payable?(invoice) -> {:error, :unsupported_currency}
-      true -> create_payment_link(invoice)
+      invoice.status == "Paid" ->
+        {:error, :already_paid}
+
+      invoice.status == "Credited" ->
+        {:error, :credited}
+
+      invoice.status == "Cancelled" ->
+        {:error, :cancelled}
+
+      not online_payable?(invoice) ->
+        {:error, :unsupported_currency}
+
+      present?(invoice.razorpay_payment_link_id) and present?(invoice.razorpay_payment_url) ->
+        {:ok, invoice}
+
+      true ->
+        create_payment_link(invoice)
     end
   end
 
   defp create_payment_link(invoice) do
-    case RazorpayClient.create_payment_link(invoice) do
-      {:ok, %{link_id: link_id, short_url: url}} ->
-        changeset =
-          Ecto.Changeset.change(invoice, %{
-            razorpay_payment_link_id: link_id,
-            razorpay_payment_url: url
-          })
+    with {:ok, %{link_id: link_id, short_url: url}} <-
+           RazorpayClient.create_payment_link(invoice),
+         {:ok, updated} <-
+           Repo.update(
+             Ecto.Changeset.change(invoice,
+               razorpay_payment_link_id: link_id,
+               razorpay_payment_url: url
+             )
+           ) do
+      Audit.log_event(:generate_payment_link, "Invoice", updated.id,
+        details: %{payment_link: url}
+      )
 
-        case Repo.update(changeset) do
-          {:ok, updated} ->
-            Audit.log_event(:generate_payment_link, "Invoice", updated.id,
-              details: %{payment_link: url}
-            )
-
-            {:ok, updated}
-
-          {:error, cs} ->
-            {:error, cs}
-        end
-
-      {:error, reason} ->
-        {:error, reason}
+      {:ok, updated}
     end
   end
 
