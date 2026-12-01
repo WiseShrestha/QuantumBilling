@@ -45,10 +45,10 @@ defmodule QuantumBilling.Uploads do
       name = "#{Repo.business_schema!()}-#{hash(contents)}#{extension}"
       destination = Path.join(directory(), name)
 
-      File.mkdir_p!(directory())
-
-      case File.write(destination, contents) do
-        :ok -> {:ok, "/uploads/#{name}"}
+      with :ok <- File.mkdir_p(directory()),
+           :ok <- File.write(destination, contents) do
+        {:ok, "/uploads/#{name}"}
+      else
         {:error, reason} -> {:error, "could not be saved (#{:file.format_error(reason)})"}
       end
     end

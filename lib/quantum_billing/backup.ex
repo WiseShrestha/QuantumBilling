@@ -103,7 +103,8 @@ defmodule QuantumBilling.Backup do
 
   # deleted_at and public_token travel too: binned quotations stay in the Bin,
   # and a client's emailed link keeps working after a restore.
-  @quotation_fields ~w(id number quotation_date valid_until status place_of_supply currency
+  @quotation_fields ~w(id number quotation_date valid_until status revision accepted_revision
+                       accepted_total accepted_at place_of_supply currency
                        client_id client_name client_gstin client_pan client_billing_address
                        client_email client_state client_city client_pincode client_tax_number
                        company_name company_address company_gstin company_state
@@ -666,6 +667,13 @@ defmodule QuantumBilling.Backup do
     cast =
       for field <- fields, into: %{} do
         value = Map.get(row, Atom.to_string(field), Map.get(row, field))
+
+        value =
+          if schema == Quotation and field == :revision and
+               not Map.has_key?(row, "revision") and not Map.has_key?(row, :revision),
+             do: 1,
+             else: value
+
         value = if field == :custom_fields and is_nil(value), do: %{}, else: value
         # Files from before GST reverse charge have none of its tax: 0.
         value = if field in @reverse_charge_fields and is_nil(value), do: 0, else: value

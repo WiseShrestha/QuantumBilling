@@ -341,15 +341,13 @@ defmodule QuantumBillingWeb.InvoiceTemplateDesignLive do
 
   # Sets or clears the organisation's logo, adding a logo block at the top if there is none.
   defp put_logo(socket, path) do
-    organization = socket.assigns.organization
+    organization = Settings.get_organization()
     previous = organization.doc_logo_path
 
     case Settings.put_logo(organization, path) do
       {:ok, organization} ->
         # Unlinked only after the new one is saved, and never while a design still uses the file.
-        if is_binary(previous) and previous != path and not DesignAssets.recorded?(previous) do
-          Uploads.delete(previous)
-        end
+        if previous != path, do: DesignAssets.delete_unreferenced(previous)
 
         socket
         |> assign(:organization, organization)

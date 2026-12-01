@@ -76,7 +76,7 @@ Settings are divided into independently saved sections. A change in one section 
 
 | Section | Business information maintained |
 | --- | --- |
-| Company profile | Read-only summary of the business: logo, names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to the sections that edit them. `/settings` opens here. |
+| Company profile | Choose **Add logo** or **Change logo** to upload a company image. It saves automatically. The profile also shows names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to edit them. `/settings` opens here. |
 | General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. |
 | Invoice | Number prefix, next number, number padding, default due days, default terms, and the bank details (account name, bank, account number, IFSC, branch) printed by a design's Payment details block. |
 | E-Way Bill | Default transport mode, transporter identifier, value threshold, and an auto-generate preference. Hidden for a VAT business. |
@@ -431,7 +431,7 @@ Marking a return filed is a record kept in this application, not a check against
 
 Owners and staff can add their own tasks and reminders to the page. These are stored, can be edited, completed and deleted, and post one notification when their reminder falls due, whatever the filing-reminder setting says. Calculated GST obligations cannot be edited or deleted; marking them filed is the only change they take.
 
-Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks.
+Owners can send tasks and deadlines to Google Calendar or a CalDAV server, or publish a private feed URL that any calendar app can subscribe to. This is one way: changes made in the calendar do not come back, and disconnecting leaves events already sent in place. Removing or demoting the owner who connected Google Calendar or CalDAV disconnects their calendar from that business, and Google is asked to revoke the access it granted. A sync already running stops before its next request to the calendar. The feed URL works without signing in, so treat it like a password and regenerate it if it leaks. If the owner who created the feed URL is removed or demoted, the link keeps working but Settings › Integrations asks the remaining owners to create a new one.
 
 The HSN finder is for India GST rates and is hidden for a VAT business. It searches a compiled, curated set of goods/service codes by keyword or code prefix and displays its stored rates, category, effective date, and source label. It is not a live government master lookup, and a missing result does not establish that a code does not exist. Application format validation and reference data should be reviewed against the requirements applicable to the actual transaction.
 

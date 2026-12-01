@@ -58,6 +58,13 @@ defmodule QuantumBilling.DesignAssets do
 
   def owned?(_path), do: false
 
+  @doc "Unlinks an upload only if the current settings and recorded assets no longer reference it."
+  def delete_unreferenced(nil), do: :ok
+
+  def delete_unreferenced(path) do
+    if owned?(path), do: :ok, else: QuantumBilling.Uploads.delete(path)
+  end
+
   @doc """
   Every upload path the current business still points at: its logo, the images
   it recorded, and any image in a saved design. `Uploads.sweep/2` keeps these.

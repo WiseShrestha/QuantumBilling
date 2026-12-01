@@ -61,9 +61,11 @@ defmodule QuantumBilling.Settings do
   `audit: false` for the defaults a new business is seeded with.
   """
   def update_section(%Organization{} = organization, attrs, section, opts \\ []) do
-    persist_section(change_organization(organization, attrs, section), section, opts)
+    changeset = organization |> change_organization(attrs, section) |> resolve_relay(section)
+    persist_section(changeset, section, opts)
   end
 
+  @doc "Saves a validated logo path from the upload flow, or clears the logo."
   def put_logo(%Organization{} = organization, path) do
     persist_section(Organization.logo_changeset(organization, path), :customization, [])
   end
@@ -79,6 +81,9 @@ defmodule QuantumBilling.Settings do
 
     result
   end
+
+  defp resolve_relay(changeset, :smtp), do: Organization.validate_smtp_relay(changeset)
+  defp resolve_relay(changeset, _section), do: changeset
 
   # Client amounts, money custom fields and their defaults are minor units of
   # the business currency, so moving between two and three decimal places
