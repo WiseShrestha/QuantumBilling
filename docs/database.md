@@ -609,7 +609,7 @@ The images a business uploaded for its invoice designs (letterhead backgrounds, 
 
 | Columns | SQL type | Required/default |
 | --- | --- | --- |
-| `path` | `varchar(255)` | Required; unique; `/uploads/<hash>.<ext>` |
+| `path` | `varchar(255)` | Required; unique; new uploads use `/uploads/biz_<id>-<hash>.<ext>`. Legacy names without a business prefix remain readable and are retained on removal |
 | `kind` | `varchar(255)` | Required; `image`; `background` or `image` in the application |
 | `inserted_at` | timestamp | Required |
 
