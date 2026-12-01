@@ -134,7 +134,7 @@ EOF
 )
 ```
 
-To create a demo admin, add `SEED_ADMIN_EMAIL`, `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` to `.env` before starting. Choose an 8–72 character password. In the Compose `.env` file, single-quote the values to preserve literal characters such as `$` and `#`. Escape a single quote inside a value as `\'`.
+For a trial without email, seed a demo admin before registering in the browser. Add `SEED_ADMIN_EMAIL`, `SEED_ADMIN_USERNAME` and `SEED_ADMIN_PASSWORD` to `.env` before starting Compose. Choose an 8–72 character password. To use the same password for Docker and native setup, generate one with `openssl rand -hex 24`. For a custom password in the Compose `.env`, single-quote the value to preserve characters such as `$` and `#`, and escape any embedded apostrophe as `\'`. The native `.env` loader keeps that backslash.
 
 ```bash
 docker compose up -d --build
@@ -148,9 +148,13 @@ If you configured a demo admin, run the seed command below. Then sign in with it
 docker compose exec app bin/quantum_billing eval 'Application.ensure_all_started(:quantum_billing); QuantumBilling.Release.seed()'
 ```
 
+To register through the browser, configure an SMTP relay first so the app can send the confirmation email. The seed command confirms accounts it creates.
+
 See the [Docker Compose deployment guide](docs/deployment.md#docker-compose) or the [Coolify guide](docs/deployment-coolify.md) for production setup.
 
 ### Native development setup
+
+If you started the Docker app in this checkout, run `docker compose stop app` before starting the native server to free port 4000.
 
 You need Elixir 1.18.3 / Erlang OTP 27, PostgreSQL 16, and Chromium for PDF generation. The [stack guide](docs/tech-stack.md) explains the pinned versions.
 
