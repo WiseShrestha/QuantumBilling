@@ -401,6 +401,38 @@ defmodule QuantumBilling.BackupTest do
   end
 
   describe "restore_json/1" do
+    test "preserves the intended recurring billing day and fills it for older backups" do
+      client = client_fixture()
+
+      {:ok, profile} =
+        Recurring.create_profile(%{
+          title: "Monthly retainer",
+          client_id: client.id,
+          next_run_date: ~D[2026-01-31],
+          auto_send_email: false
+        })
+
+      assert {:ok, _invoice} = Recurring.process_profile(profile, ~D[2026-01-31])
+      backup = Backup.export_json()
+      assert {:ok, _counts} = Backup.restore_json(backup)
+
+      assert %{next_run_date: ~D[2026-02-28], billing_day: 31} =
+               Recurring.get_profile!(profile.id)
+
+      legacy_backup =
+        backup
+        |> Jason.decode!()
+        |> Map.update!("recurring_profiles", fn rows ->
+          Enum.map(rows, &Map.delete(&1, "billing_day"))
+        end)
+        |> Jason.encode!()
+
+      assert {:ok, _counts} = Backup.restore_json(legacy_backup)
+
+      assert %{next_run_date: ~D[2026-02-28], billing_day: 28} =
+               Recurring.get_profile!(profile.id)
+    end
+
     test "brings back everything it deletes" do
       client = client_fixture()
       invoice = invoice_fixture(client)

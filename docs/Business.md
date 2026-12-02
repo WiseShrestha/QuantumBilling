@@ -370,7 +370,9 @@ Paused/binned profiles and profiles whose clients are binned are skipped. Binnin
 
 Item data is stored as JSON text. If it is missing, empty, or invalid, the current implementation substitutes a default title-based service line with a rate of 10,000 in the business currency, HSN/SAC `998314`, quantity 1, and 18% GST (or the default VAT rate under VAT). Review the item data before enabling a real profile; the profile changeset does not validate that JSON as invoice lines when the profile is saved.
 
-Dates advance by calendar months, clamping to the last valid day of the target month. A run after several missed cycles advances the saved schedule one interval at a time; there is no separate configurable catch-up or proration policy.
+The start date sets the intended billing day. A profile scheduled for the 31st runs on February 28 or 29 and returns to the 31st in March. Quarterly and annual profiles follow the same rule in their target months. To set a new billing day, select **Change date** beside the profile's next run date and save a different date. Pausing and other edits preserve the intended day. Existing profiles and older backups use the day of their saved next run date as the starting value.
+
+A run after several missed cycles advances the saved schedule one interval at a time. There is no separate configurable catch-up or proration policy.
 
 ## 11. Credit and debit adjustments
 

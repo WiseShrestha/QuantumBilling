@@ -522,6 +522,7 @@ Sources: [e-way bill schema](../lib/quantum_billing/e_way_bills/e_way_bill.ex), 
 | `title` | `varchar(255)` | Required |
 | `frequency` | `varchar(255)` | Required; `Monthly` |
 | `next_run_date` | `date` | Required |
+| `billing_day` | `smallint` | Required (1–31). Preserves the intended day across short months. |
 | `status` | `varchar(255)` | Required; `Active` |
 | `auto_send_email` | `boolean` | Required; `true` |
 | `client_id` | `bigint` FK → same-schema `clients.id` | Nullable in SQL; delete sets `NULL` |

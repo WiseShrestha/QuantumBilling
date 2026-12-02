@@ -61,6 +61,25 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
     assert html =~ "Monthly"
   end
 
+  test "changing the next run date resets the intended billing day", %{conn: conn} do
+    profile = profile(client(), %{"next_run_date" => "2026-01-31", "auto_send_email" => false})
+    assert {:ok, _invoice} = Recurring.process_profile(profile, ~D[2026-01-31])
+    {:ok, view, _html} = live(conn, ~p"/recurring")
+
+    assert view |> element("#recurring-reschedule-#{profile.id}") |> render_click() =~
+             "Change next run date"
+
+    assert has_element?(view, "#recurring-schedule-form input[value='2026-02-28']")
+
+    assert view
+           |> form("#recurring-schedule-form", recurring_profile: %{next_run_date: "2026-03-15"})
+           |> render_submit() =~ "Next run date updated."
+
+    assert has_element?(view, "#profile-#{profile.id}", "2026-03-15")
+    refute has_element?(view, "#recurring-schedule-form")
+    assert %{next_run_date: ~D[2026-03-15], billing_day: 15} = Recurring.get_profile!(profile.id)
+  end
+
   test "pages rather than listing every profile", %{conn: conn} do
     client = client()
 
