@@ -9,9 +9,11 @@ defmodule QuantumBillingWeb.API.V1.CreditNoteController do
   alias QuantumBilling.{CreditNotes, Invoices}
   alias QuantumBillingWeb.API.{ActionParams, Error, Idempotency, Pagination}
   alias QuantumBillingWeb.API.V1.CreditNoteJSON
+  alias QuantumBillingWeb.CreditNoteDocument
+  alias QuantumBillingWeb.InvoiceDoc.PDF
   alias QuantumBillingWeb.Plugs.RequireScope
 
-  plug RequireScope, "credit_notes:read" when action in [:index, :show]
+  plug RequireScope, "credit_notes:read" when action in [:index, :show, :download]
   plug RequireScope, "credit_notes:write" when action in [:create]
 
   def index(conn, params) do
@@ -36,6 +38,22 @@ defmodule QuantumBillingWeb.API.V1.CreditNoteController do
     case CreditNotes.get_listed_credit_note(id) do
       nil -> Error.send(conn, 404, :not_found, "No such credit note.")
       note -> json(conn, CreditNoteJSON.show(%{note: note}))
+    end
+  end
+
+  def download(conn, %{"id" => id}) do
+    with %{} = note <- CreditNotes.get_listed_credit_note(id),
+         {:ok, pdf} <- note |> CreditNoteDocument.html() |> PDF.render() do
+      send_download(conn, {:binary, pdf},
+        filename: "#{String.downcase(note.note_type)}-note-#{note.note_number}.pdf",
+        content_type: "application/pdf"
+      )
+    else
+      nil ->
+        Error.send(conn, 404, :not_found, "No such credit note.")
+
+      {:error, _reason} ->
+        Error.send(conn, 503, :pdf_unavailable, "The note PDF is unavailable right now.")
     end
   end
 

@@ -1,0 +1,116 @@
+defmodule QuantumBillingWeb.API.CreditNotePDFTest do
+  use QuantumBillingWeb.ConnCase, async: false
+
+  import QuantumBilling.ApiFixtures
+
+  alias QuantumBilling.{Businesses, CreditNotes, Repo}
+  alias QuantumBillingWeb.CreditNoteDocument
+  alias QuantumBillingWeb.InvoiceDoc.PDF
+
+  test "downloads a note created through the API using a read-only key" do
+    {writer, _} = api_key_fixture(["credit_notes:write"])
+    {reader, _} = api_key_fixture(["credit_notes:read"])
+    invoice = invoice_with_client()
+
+    created =
+      writer
+      |> api_conn()
+      |> api_post(~p"/api/v1/invoices/#{invoice.id}/credit-notes", %{
+        "type" => "credit",
+        "reason" => "Returned stock",
+        "grand_total" => 500
+      })
+      |> json_response(201)
+
+    note = CreditNotes.get_listed_credit_note(created["data"]["id"])
+    assert note.reason == "Returned stock"
+
+    conn = download(reader, note.id)
+
+    if PDF.executable() do
+      assert <<"%PDF-", _rest::binary>> = response(conn, 200)
+      assert response_content_type(conn, :pdf) == "application/pdf"
+
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "attachment"
+      assert disposition =~ note.note_number <> ".pdf"
+    else
+      assert json_response(conn, 503)["error"]["code"] == "pdf_unavailable"
+    end
+
+    assert CreditNotes.get_listed_credit_note(note.id) == note
+    assert Repo.reload!(invoice) == note.invoice
+  end
+
+  test "formats a debit note with its invoice reference and all three currency places" do
+    invoice =
+      invoice_with_client(%{currency: "KWD", tax_regime: "vat", invoice_number: "INV-1042"})
+
+    {:ok, note} =
+      CreditNotes.create_credit_note_for_invoice(invoice, %{
+        "note_type" => "Debit",
+        "reason" => "Additional service & materials",
+        "grand_total" => "1.234"
+      })
+
+    html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+    assert html =~ "Debit Note"
+    assert html =~ "INV-1042"
+    assert html =~ "01 Mar 2026"
+    assert html =~ "Additional service &amp; materials"
+    assert html =~ "KWD 1.234"
+  end
+
+  test "uses the same access and visibility as JSON detail" do
+    {writer, _} = api_key_fixture(["credit_notes:write"])
+    {reader, _} = api_key_fixture(["credit_notes:read"])
+    invoice = invoice_with_client()
+    {:ok, note} = CreditNotes.create_credit_note_for_invoice(invoice, %{"grand_total" => "5.00"})
+    owner = QuantumBilling.AccountsFixtures.owner_fixture()
+    {:ok, other} = Businesses.create(owner, %{"name" => "Another Business"})
+    {other_reader, _} = api_key_fixture(["credit_notes:read"], %{business: other, owner: owner})
+
+    assert json_response(download(writer, note.id), 403)["error"]["code"] == "insufficient_scope"
+    assert json_response(download(other_reader, note.id), 404)["error"]["code"] == "not_found"
+
+    Repo.put_business(Businesses.default!())
+    Repo.update!(Ecto.Changeset.change(invoice, deleted_at: DateTime.utc_now(:second)))
+
+    assert json_response(download(reader, note.id), 404)["error"]["code"] == "not_found"
+    assert json_response(download(reader, "missing"), 404)["error"]["code"] == "not_found"
+  end
+
+  @tag :tmp_dir
+  test "reports an unavailable or unlaunchable renderer as JSON", %{tmp_dir: tmp_dir} do
+    previous = System.get_env("PDF_CHROME_PATH")
+
+    on_exit(fn ->
+      if previous,
+        do: System.put_env("PDF_CHROME_PATH", previous),
+        else: System.delete_env("PDF_CHROME_PATH")
+    end)
+
+    {reader, _} = api_key_fixture(["credit_notes:read"])
+
+    {:ok, note} =
+      CreditNotes.create_credit_note_for_invoice(invoice_with_client(), %{"grand_total" => "5.00"})
+
+    renderer = Path.join(tmp_dir, "chromium")
+    System.put_env("PDF_CHROME_PATH", renderer)
+    assert json_response(download(reader, note.id), 503)["error"]["code"] == "pdf_unavailable"
+
+    File.write!(renderer, "not an executable")
+    assert json_response(download(reader, note.id), 503)["error"]["code"] == "pdf_unavailable"
+  end
+
+  defp invoice_with_client(attrs \\ %{}) do
+    invoice_fixture(Map.put(attrs, :client_id, client_fixture().id))
+  end
+
+  defp download(key, note_id) do
+    key
+    |> api_conn()
+    |> put_req_header("accept", "application/pdf")
+    |> get(~p"/api/v1/credit-notes/#{note_id}/pdf")
+  end
+end
