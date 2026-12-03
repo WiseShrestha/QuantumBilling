@@ -431,9 +431,13 @@ over 16 characters.
 
 Download a credit or debit note with `credit_notes:read` and
 `Accept: application/pdf`. The PDF shows the note's date, status, reason,
-amounts, currency, and original invoice reference. Missing notes and notes on
-invoices in the Bin return `404 not_found`. If the PDF renderer cannot generate
-the document, the response is JSON with `503 pdf_unavailable`.
+amounts, GST or VAT breakdown, reverse-charge details when applicable, and
+the original invoice reference. It includes the supplier's name, billing address
+and tax number and the recipient's billing name and tax number. The recipient's
+billing address is included only when the key also has `clients:read`. Email and
+phone are omitted. Missing notes and notes on invoices in the Bin return
+`404 not_found`. If the renderer cannot generate the PDF, the response is JSON
+with `503 pdf_unavailable`.
 
 ### `GET /api/v1/quotations` · `GET /api/v1/quotations/:id`
 

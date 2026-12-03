@@ -7,6 +7,7 @@ defmodule QuantumBillingWeb.API.V1.CreditNoteController do
   use QuantumBillingWeb, :controller
 
   alias QuantumBilling.{CreditNotes, Invoices}
+  alias QuantumBilling.ApiKeys.ApiKey
   alias QuantumBillingWeb.API.{ActionParams, Error, Idempotency, Pagination}
   alias QuantumBillingWeb.API.V1.CreditNoteJSON
   alias QuantumBillingWeb.CreditNoteDocument
@@ -42,8 +43,11 @@ defmodule QuantumBillingWeb.API.V1.CreditNoteController do
   end
 
   def download(conn, %{"id" => id}) do
+    address? = ApiKey.has_scope?(conn.assigns.api_key, "clients:read")
+
     with %{} = note <- CreditNotes.get_listed_credit_note(id),
-         {:ok, pdf} <- note |> CreditNoteDocument.html() |> PDF.render() do
+         {:ok, pdf} <-
+           note |> CreditNoteDocument.html(recipient_address?: address?) |> PDF.render() do
       send_download(conn, {:binary, pdf},
         filename: "#{String.downcase(note.note_type)}-note-#{note.note_number}.pdf",
         content_type: "application/pdf"

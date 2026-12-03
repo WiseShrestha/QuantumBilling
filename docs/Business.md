@@ -123,7 +123,7 @@ KWD, BHD and OMR have three decimals (1 dinar or rial = 1000 fils or baisa), so 
 
 #### Saudi Arabia: ZATCA Phase 1
 
-A business on VAT with Saudi Arabia as its VAT country, billing in SAR, issues invoices that follow ZATCA's Phase 1 ("generation") rules. Nothing has to be switched on: every invoice, credit note and debit note it raises prints, on the PDF, the print page, the public page and the invoice page:
+A business on VAT with Saudi Arabia as its VAT country, billing in SAR, issues invoices that follow ZATCA's Phase 1 ("generation") rules. The invoice renderer prints the following for invoices, including invoices with the Credit Note or Debit Note document type, on the PDF, the print page, the public page and the invoice page:
 
 - **The title in English and Arabic.** An invoice whose client has a VAT number is a standard tax invoice, "Tax Invoice / فاتورة ضريبية". One whose client has none is a simplified tax invoice, "Simplified Tax Invoice / فاتورة ضريبية مبسطة". Notes read "Credit Note / إشعار دائن" and "Debit Note / إشعار مدين", with "Simplified" when the client has no VAT number.
 - **A QR code**, after the totals, holding the five Phase 1 fields as Base64 of a TLV: the seller's name, the seller's VAT number, the time of issue, the total with VAT, and the VAT. ZATCA's VAT app and any QR reader can read it.
@@ -390,7 +390,7 @@ Credit and debit notes each run their own consecutive series, as Rule 53 of the 
 
 The note date is the day the note is raised in the business's timezone (IST for an Indian business), so a note raised at 00:30 IST on the 1st is dated the 1st. The GSTR-1 export reports notes by this date, as `nt_dt`, and in this date's month.
 
-API clients can download a PDF for either note type, including notes created through the API. It includes the original invoice reference, note reason and amounts. See the [API guide](api.md).
+API clients can download a PDF for either note type, including notes created through the API. It includes supplier and recipient billing details, the original invoice reference, note reason, and GST, VAT or reverse-charge details. The recipient's billing address requires `clients:read`. See the [API guide](api.md).
 
 A note on a VAT invoice keeps that invoice's regime, and its VAT is split across the invoice's rates in the same proportions.
 
@@ -497,6 +497,7 @@ The main boundaries to account for during acceptance testing are:
 - Compliance dates and HSN rates are static application rules, returns are marked filed by hand rather than read from the GST portal, and exports are files rather than submission workflows.
 - Cess/TDS, complete multi-currency/export accounting, purchase ITC, bank reconciliation, inventory, and a general ledger are not implemented as complete business systems.
 - VAT covers invoicing, rates, credit notes and reports. There is no VAT return filing, and no currency conversion. Saudi Arabia has ZATCA Phase 1 (the QR code and the Arabic invoice, see [Saudi Arabia: ZATCA Phase 1](#saudi-arabia-zatca-phase-1)); no other VAT country has e-invoicing.
+- Standalone credit and debit note records from Saudi businesses have a general-purpose API PDF. It includes the original invoice reference and reason, while the Saudi bilingual layout and Phase 1 QR code are available only through the invoice renderer. Saudi invoices using the Credit Note or Debit Note document type still need a printed reference to the original invoice and a reason.
 - ZATCA Phase 2 ("integration": UBL 2.1 XML, the cryptographic stamp, the invoice hash chain, and clearance or reporting through ZATCA's Fatoora platform) is not implemented. Saudi invoices billed in a currency other than SAR do not include a QR code. An Arabic speaker and the business's tax adviser should check the Arabic labels and the fields printed against ZATCA's guidelines before relying on them. KWD, BHD and OMR work only under VAT, so a business in Kuwait, which has no VAT, can't be set up yet, and there are no three-decimal GST export invoices.
 - Custom fields extend the six existing record types. There are no custom record types, no field that links to another record, and no custom fields in webhook payloads or on credit notes and e-way bills in the API.
 - Quotations can't be converted, edited or deleted through the API; it lists, reads, creates, emails, accepts and declines them. Their client links have no expiry of their own beyond Valid Until.

@@ -10,7 +10,19 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
   test "downloads a note created through the API using a read-only key" do
     {writer, _} = api_key_fixture(["credit_notes:write"])
     {reader, _} = api_key_fixture(["credit_notes:read"])
-    invoice = invoice_with_client()
+
+    invoice =
+      invoice_with_client(%{
+        company_name: "Northwind Supplies",
+        company_address: "10 Market Road, Mumbai",
+        company_gstin: "27AAACA1234A1Z5",
+        client_name: "Contoso Traders",
+        client_billing_address: "21 Station Road, Pune",
+        client_gstin: "27AAAAA0000A1Z5",
+        client_email: "billing@contoso.example",
+        cgst_amount: 9_000,
+        sgst_amount: 9_000
+      })
 
     created =
       writer
@@ -24,6 +36,18 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
 
     note = CreditNotes.get_listed_credit_note(created["data"]["id"])
     assert note.reason == "Returned stock"
+
+    html = CreditNoteDocument.html(note)
+    assert html =~ "Northwind Supplies"
+    assert html =~ "10 Market Road, Mumbai"
+    assert html =~ "GSTIN 27AAACA1234A1Z5"
+    assert html =~ "Contoso Traders"
+    assert html =~ "GSTIN 27AAAAA0000A1Z5"
+    assert html =~ ~r{CGST</th>\s*<td>₹0\.38</td>}
+    assert html =~ ~r{SGST</th>\s*<td>₹0\.38</td>}
+    refute html =~ "21 Station Road, Pune"
+    refute html =~ note.invoice.client_email
+    assert CreditNoteDocument.html(note, recipient_address?: true) =~ "21 Station Road, Pune"
 
     conn = download(reader, note.id)
 
@@ -44,7 +68,23 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
 
   test "formats a debit note with its invoice reference and all three currency places" do
     invoice =
-      invoice_with_client(%{currency: "KWD", tax_regime: "vat", invoice_number: "INV-1042"})
+      invoice_with_client(%{
+        currency: "KWD",
+        tax_regime: "vat",
+        invoice_number: "INV-1042",
+        company_tax_number: "VAT-SELLER-01",
+        client_tax_number: "VAT-BUYER-02",
+        vat_amount: 18_000,
+        tax_breakdown: [
+          %{
+            "name" => "Standard",
+            "category" => "standard",
+            "rate_bp" => 1_800,
+            "taxable" => 100_000,
+            "tax" => 18_000
+          }
+        ]
+      })
 
     {:ok, note} =
       CreditNotes.create_credit_note_for_invoice(invoice, %{
@@ -59,6 +99,26 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
     assert html =~ "01 Mar 2026"
     assert html =~ "Additional service &amp; materials"
     assert html =~ "KWD 1.234"
+    assert html =~ "VAT No. / TRN VAT-SELLER-01"
+    assert html =~ "VAT No. / TRN VAT-BUYER-02"
+    assert html =~ "VAT Standard (18%)"
+  end
+
+  test "shows the saved reverse-charge amount separately from the note total" do
+    invoice =
+      invoice_with_client(%{reverse_charge: true, rc_igst_amount: 18_000, grand_total: 100_000})
+
+    {:ok, note} =
+      CreditNotes.create_credit_note_for_invoice(invoice, %{"grand_total" => "100.00"})
+
+    assert note.tax_total == 0
+    assert note.rc_tax_amount == 1_800
+
+    html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+    assert html =~ "GST payable by recipient"
+    assert html =~ "₹18.00"
+    assert html =~ "₹100.00"
+    assert html =~ "Tax payable on reverse charge basis: Yes"
   end
 
   test "uses the same access and visibility as JSON detail" do
