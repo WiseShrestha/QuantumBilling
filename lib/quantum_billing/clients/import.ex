@@ -656,10 +656,16 @@ defmodule QuantumBilling.Clients.Import do
 
   # "Net 30", "30 days" => "30"; "Due on receipt" => "0".
   defp terms(value) do
-    cond do
-      match = Regex.run(~r/\d+/, value) -> hd(match)
-      String.contains?(String.downcase(value), "receipt") -> "0"
-      true -> value
+    case String.downcase(value) do
+      receipt
+      when receipt in ["due on receipt", "on receipt", "due upon receipt", "upon receipt"] ->
+        "0"
+
+      text ->
+        case Regex.run(~r/\A(?:net\s+)?(\d+)(?:\s+days?)?\z/, text, capture: :all_but_first) do
+          [days] -> days
+          _invalid -> value
+        end
     end
   end
 

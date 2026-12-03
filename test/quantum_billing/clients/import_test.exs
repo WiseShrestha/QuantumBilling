@@ -187,6 +187,39 @@ defmodule QuantumBilling.Clients.ImportTest do
       assert "PIN / postal code must be 6 digits." in errors
     end
 
+    test "rejects malformed payment terms during preview and import" do
+      for terms <- [
+            "-30",
+            "2.5",
+            "Net -15",
+            "30/60",
+            "30 business days",
+            "Pay before receipt",
+            "366"
+          ] do
+        assert [%{status: :invalid, attrs: attrs, errors: errors}] =
+                 classify([row(%{terms: terms})])
+
+        assert Enum.any?(errors, &String.starts_with?(&1, "Payment terms (days)"))
+        assert {:error, changeset} = Clients.import_clients([attrs])
+        assert Keyword.has_key?(changeset.errors, :payment_terms_days)
+      end
+
+      assert Clients.list_clients() == []
+    end
+
+    test "saves supported whole-day and receipt terms" do
+      for {terms, expected} <- [
+            {"30", 30},
+            {"NET 45", 45},
+            {"60 days", 60},
+            {"Due on receipt", 0}
+          ] do
+        assert [%{status: :ready, attrs: attrs}] = classify([row(%{name: terms, terms: terms})])
+        assert {:ok, [%{payment_terms_days: ^expected}]} = Clients.import_clients([attrs])
+      end
+    end
+
     test "requires a GSTIN when the type says registered" do
       headers = ["Name", "Type", "Phone", "Address", "City", "State", "PIN"]
       mapping = Import.suggest_mapping(headers, [])

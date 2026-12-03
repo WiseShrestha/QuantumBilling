@@ -170,6 +170,8 @@ The directory's outstanding figures are, per client, the invoices still owed plu
 
 Changing a client later does not automatically rewrite the customer details copied onto an existing invoice.
 
+When importing clients, payment terms must be 0 to 365 whole days. The importer accepts a day count, phrases such as `Net 30` or `30 days`, and `Due on receipt` for zero days. Rows with invalid terms appear under **Needs fixing** in the preview.
+
 ## 6. Prepare and issue an invoice
 
 ### Document inputs
