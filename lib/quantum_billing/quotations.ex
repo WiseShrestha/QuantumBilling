@@ -522,6 +522,16 @@ defmodule QuantumBilling.Quotations do
 
   def convertible?(%Quotation{}), do: false
 
+  @doc "The accepted and invoice totals when a conversion would change the amount or currency."
+  def conversion_total_change(nil, %Invoice{}), do: nil
+
+  def conversion_total_change(%Quotation{} = quotation, %Invoice{} = invoice) do
+    accepted = {quotation.accepted_total || quotation.grand_total, quotation.currency}
+    proposed = {invoice.grand_total, invoice.currency}
+
+    if accepted != proposed, do: %{accepted: accepted, proposed: proposed}
+  end
+
   @doc """
   The new-invoice form's params for converting `quotation`: client, place of
   supply, currency, design, remarks, terms and lines. Dates come from the

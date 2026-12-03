@@ -505,6 +505,9 @@ defmodule QuantumBilling.Invoices do
   With `quotation_id:` the invoice is the conversion of that quotation: the
   quotation row is locked, must be Accepted and not yet converted, and the
   invoice is linked to it. Otherwise `{:error, :quotation_not_convertible}`.
+  A change to the accepted total or currency returns
+  `{:error, {:quotation_total_changed, totals}}` unless `:confirmed_quotation_total`
+  matches the recalculated `{amount, currency}`.
   `user_id:` is recorded on the conversion's audit row.
   """
   def create_invoice(attrs, opts \\ []) do
@@ -526,7 +529,7 @@ defmodule QuantumBilling.Invoices do
     |> Multi.run(:quotation, fn repo, _changes ->
       lock_convertible_quotation(repo, quotation_id)
     end)
-    |> Multi.insert(:invoice, fn %{organization: locked, quotation: quotation} ->
+    |> Multi.run(:invoice, fn repo, %{organization: locked, quotation: quotation} ->
       trusted =
         %{}
         |> with_number(locked)
@@ -538,7 +541,11 @@ defmodule QuantumBilling.Invoices do
         |> Map.put(:payee_snapshot, Organization.payee_snapshot(locked))
         |> with_quotation(quotation)
 
-      Invoice.changeset(%Invoice{}, attrs, trusted)
+      changeset = Invoice.changeset(%Invoice{}, attrs, trusted)
+
+      with :ok <- confirm_quotation_total(changeset, quotation, opts) do
+        repo.insert(changeset)
+      end
     end)
     |> Multi.run(:advance_number, fn repo, %{organization: organization} ->
       # Without a settings row every invoice would get number 1.
@@ -593,6 +600,24 @@ defmodule QuantumBilling.Invoices do
         {:error, reason}
     end
   end
+
+  defp confirm_quotation_total(%Ecto.Changeset{valid?: true} = changeset, quotation, opts)
+       when not is_nil(quotation) do
+    confirmation = Keyword.get(opts, :confirmed_quotation_total)
+
+    case QuantumBilling.Quotations.conversion_total_change(
+           quotation,
+           Ecto.Changeset.apply_changes(changeset)
+         ) do
+      %{proposed: proposed} = totals when proposed != confirmation ->
+        {:error, {:quotation_total_changed, totals}}
+
+      _matching_or_confirmed ->
+        :ok
+    end
+  end
+
+  defp confirm_quotation_total(_changeset, _quotation, _opts), do: :ok
 
   defp lock_convertible_quotation(_repo, nil), do: {:ok, nil}
 
