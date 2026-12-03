@@ -60,7 +60,9 @@ The access model has two roles:
 
 Team administration at `/settings/team` works on the selected business. Owners can invite/add members, change roles, remove a membership, and revoke pending invitations. The application refuses to demote or remove the last owner. Removing someone from one business leaves their account and their memberships in other businesses intact.
 
-Registration accepts the first account on an empty installation; subsequent registration requires an invitation. Invitations bind an email address to a business and a role, expire, and are claimed once. The context can add an existing account to an invited business, or let a new account accept pending invitations for its email.
+Owners can also create an account directly from the same page, as owner or staff, alongside invitations rather than instead of them. The owner sets a username, email, and temporary password and hands that password over in person. The account joins only the selected business, starts confirmed, and can sign in straight away, but until its holder replaces the temporary password with a different one at `/users/set-password`, no other page or business opens. An email that already has an account is refused, with a pointer to Invite instead, so this never changes an existing account. Creating an account needs a recent sign-in, is limited to 20 an hour per owner, is recorded in the audit log, and is emailed to the business's owners. A pending invitation for the same email in this business is withdrawn; invitations elsewhere are untouched.
+
+Registration accepts the first account on an empty installation; subsequent self-registration requires an invitation. Invitations bind an email address to a business and a role, expire, and are claimed once. The context can add an existing account to an invited business, or let a new account accept pending invitations for its email.
 
 Authentication features include password sign-in, email confirmation, emailed sign-in links, forgotten-password reset, password and email changes, optional remembered sessions, and TOTP two-factor authentication with recovery codes. The first account on a new installation starts unconfirmed; its confirmation email completes activation. An account created from an invitation is confirmed at sign-up, because the invitation link already proved the address, and can sign in straight away. Demo account provisioning is described separately in [Getting started](getting-started.md), without publishing a shared password in this guide.
 
@@ -370,7 +372,9 @@ Paused/binned profiles and profiles whose clients are binned are skipped. Binnin
 
 Item data is stored as JSON text. If it is missing, empty, or invalid, the current implementation substitutes a default title-based service line with a rate of 10,000 in the business currency, HSN/SAC `998314`, quantity 1, and 18% GST (or the default VAT rate under VAT). Review the item data before enabling a real profile; the profile changeset does not validate that JSON as invoice lines when the profile is saved.
 
-Dates advance by calendar months, clamping to the last valid day of the target month. A run after several missed cycles advances the saved schedule one interval at a time; there is no separate configurable catch-up or proration policy.
+The start date sets the intended billing day. A profile scheduled for the 31st runs on February 28 or 29 and returns to the 31st in March. Quarterly and annual profiles follow the same rule in their target months. To set a new billing day, select **Change date** beside the profile's next run date and save a different date. Pausing and other edits preserve the intended day. Existing profiles and older backups use the day of their saved next run date as the starting value.
+
+A run after several missed cycles advances the saved schedule one interval at a time. There is no separate configurable catch-up or proration policy.
 
 ## 11. Credit and debit adjustments
 

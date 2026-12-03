@@ -328,6 +328,8 @@ defmodule QuantumBillingWeb.Router do
       live "/users/profile", UserLive.Profile, :show
       live "/users/settings", UserLive.Settings, :edit
       live "/users/settings/confirm-email/:token", UserLive.Settings, :confirm_email
+      # The only page an account on an owner-given temporary password can open.
+      live "/users/set-password", UserLive.SetPassword, :edit
       # Signed in, but no business chosen yet.
       live "/onboarding", OnboardingLive, :show
       live "/businesses", BusinessPickerLive, :index
@@ -335,6 +337,7 @@ defmodule QuantumBillingWeb.Router do
     end
 
     post "/users/update-password", UserSessionController, :update_password
+    post "/users/set-password", UserSessionController, :set_initial_password
     # A controller, not an event: only an HTTP response can write the session.
     post "/businesses/:id/switch", BusinessController, :switch
   end

@@ -19,6 +19,7 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     field :title, :string
     field :frequency, :string, default: "Monthly"
     field :next_run_date, :date
+    field :billing_day, :integer
     field :status, :string, default: "Active"
     field :auto_send_email, :boolean, default: true
     field :items_json, :string
@@ -39,10 +40,37 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
   def changeset(profile, attrs) do
     profile
     |> cast(attrs, @castable)
+    |> set_billing_day()
     |> validate_required([:title, :frequency, :next_run_date, :client_id])
     |> validate_inclusion(:frequency, @frequencies)
     |> validate_inclusion(:status, @statuses)
     |> CustomFields.cast("recurring_profile", attrs)
+  end
+
+  defp set_billing_day(changeset) do
+    case get_change(changeset, :next_run_date) do
+      %Date{day: day} -> put_change(changeset, :billing_day, day)
+      _unchanged_or_invalid -> changeset
+    end
+  end
+
+  @doc """
+  Changes only the next run date, and always takes the billing day from it,
+  even when the date itself is unchanged.
+  """
+  def reschedule_changeset(profile, next_run_date) do
+    changeset =
+      profile
+      |> cast(%{next_run_date: next_run_date}, [:next_run_date])
+      |> validate_required([:next_run_date])
+
+    case changeset do
+      %{valid?: true} ->
+        put_change(changeset, :billing_day, get_field(changeset, :next_run_date).day)
+
+      invalid ->
+        invalid
+    end
   end
 
   @doc "Narrows `query` to profiles that are not in the Bin."

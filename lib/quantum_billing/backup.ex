@@ -139,7 +139,7 @@ defmodule QuantumBilling.Backup do
   @template_fields ~w(id name layout_xml accent is_default archived_at)a
 
   # deleted_at travels with the backup so binned records stay in the Bin.
-  @profile_fields ~w(id title frequency next_run_date status auto_send_email client_id
+  @profile_fields ~w(id title frequency next_run_date billing_day status auto_send_email client_id
                      items_json deleted_at custom_fields)a
 
   @reverse_charge_fields ~w(rc_cgst_amount rc_sgst_amount rc_igst_amount rc_cess_amount
@@ -686,7 +686,7 @@ defmodule QuantumBilling.Backup do
         end
       end
 
-    fill_portal_mode(schema, cast)
+    fill_legacy_defaults(schema, cast)
   end
 
   defp cast_row(other, schema, _fields) do
@@ -694,19 +694,25 @@ defmodule QuantumBilling.Backup do
   end
 
   # Older backups without a portal mode: bills become demo, as in the migration that added it.
-  defp fill_portal_mode(EWayBill, %{portal_mode: nil} = row), do: %{row | portal_mode: "demo"}
+  defp fill_legacy_defaults(EWayBill, %{portal_mode: nil} = row), do: %{row | portal_mode: "demo"}
 
-  defp fill_portal_mode(Invoice, %{irn_mode: nil, irn: irn} = row) when is_binary(irn) do
+  defp fill_legacy_defaults(Invoice, %{irn_mode: nil, irn: irn} = row) when is_binary(irn) do
     mock? = String.starts_with?(row[:signed_invoice] || "", "MOCK_SIGNED_JWT_")
     %{row | irn_mode: if(mock?, do: "demo", else: "live")}
   end
 
   # Older backups hold no note date or save time, so a restored note is dated
   # the day it is restored, as its save time has always been.
-  defp fill_portal_mode(CreditNote, %{note_date: nil} = row),
+  defp fill_legacy_defaults(CreditNote, %{note_date: nil} = row),
     do: %{row | note_date: QuantumBilling.Compliance.local_date()}
 
-  defp fill_portal_mode(_schema, row), do: row
+  defp fill_legacy_defaults(
+         RecurringProfile,
+         %{billing_day: nil, next_run_date: %Date{day: day}} = row
+       ),
+       do: %{row | billing_day: day}
+
+  defp fill_legacy_defaults(_schema, row), do: row
 
   # The file holds paise; casting through Paise would read them as rupees.
   defp stored_type(schema, field) do
