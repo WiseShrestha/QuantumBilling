@@ -163,7 +163,7 @@ defmodule QuantumBilling.Backup do
   # No author: the file may be restored where that user doesn't exist. Private
   # tasks and "email me" are skipped for the same reason.
   @compliance_task_fields ~w(id title notes category custom_category due_date kind status
-                             completed_at remind_days_before remind_at repeat reminded_at
+                             completed_at remind_days_before remind_at repeat reminded_at repeat_scheduled_at
                              inserted_at)a
 
   # Returns marked filed. No author, for the same reason as tasks.

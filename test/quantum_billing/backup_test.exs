@@ -620,6 +620,8 @@ defmodule QuantumBilling.BackupTest do
           kind: "reminder",
           due_date: ~D[2026-11-20],
           remind_days_before: 3,
+          repeat: "monthly",
+          repeat_scheduled_at: ~U[2026-11-20 00:00:00Z],
           created_by_id: user.id
         })
 
@@ -633,6 +635,7 @@ defmodule QuantumBilling.BackupTest do
       assert restored.title == "Renew licence"
       assert restored.kind == "reminder"
       assert restored.remind_days_before == 3
+      assert restored.repeat_scheduled_at == task.repeat_scheduled_at
       assert restored.created_by_id == nil
     end
 

@@ -379,11 +379,53 @@ defmodule QuantumBilling.Compliance do
   end
 
   @doc "Marks a task done. A repeating task gets its next occurrence once."
-  def complete_task(%Scope{} = scope, %Task{} = task) do
-    with {:ok, done} <-
-           set_status(scope, task, "done", DateTime.utc_now(:second), :complete_compliance_task) do
-      _ = schedule_next(scope, done)
-      {:ok, done}
+  def complete_task(%Scope{} = scope, %Task{id: id}) do
+    in_business(scope, fn ->
+      result =
+        Repo.transact(fn ->
+          task =
+            Task
+            |> visible_to(scope)
+            |> where([t], t.id == ^id)
+            |> lock("FOR UPDATE")
+            |> Repo.one()
+
+          case task do
+            nil -> {:error, :not_found}
+            %Task{status: "done"} -> {:ok, {:already_done, task}}
+            %Task{} -> complete_occurrence(task)
+          end
+        end)
+
+      case result do
+        {:ok, {:completed, done, next}} ->
+          audit_task_change(done, scope, :complete_compliance_task)
+          if next, do: audit_task_change(next, scope, :create_compliance_task)
+          refresh_task_reminders()
+          {:ok, done}
+
+        {:ok, {:already_done, task}} ->
+          {:ok, task}
+
+        {:error, _reason} = error ->
+          error
+      end
+    end)
+  end
+
+  defp complete_occurrence(task) do
+    now = DateTime.utc_now(:second)
+
+    with {:ok, next} <- schedule_next(task),
+         {:ok, done} <-
+           task
+           |> Ecto.Changeset.change(
+             status: "done",
+             completed_at: now,
+             repeat_scheduled_at: if(next, do: now, else: task.repeat_scheduled_at)
+           )
+           |> Repo.update() do
+      {:ok, {:completed, done, next}}
     end
   end
 
@@ -394,11 +436,15 @@ defmodule QuantumBilling.Compliance do
   def next_due_date(%Date{} = date, "yearly"), do: shift_months(date, 12)
   def next_due_date(_date, _repeat), do: nil
 
-  defp schedule_next(scope, %Task{} = task) do
-    with %Date{} = due_date <- next_due_date(task.due_date, task.repeat),
-         false <- next_exists?(scope, task, due_date) do
-      in_business(scope, fn ->
-        %Task{
+  defp schedule_next(%Task{repeat_scheduled_at: %DateTime{}}), do: {:ok, nil}
+
+  defp schedule_next(%Task{} = task) do
+    case next_due_date(task.due_date, task.repeat) do
+      nil ->
+        {:ok, nil}
+
+      due_date ->
+        Repo.insert(%Task{
           kind: task.kind,
           created_by_id: task.created_by_id,
           title: task.title,
@@ -411,22 +457,8 @@ defmodule QuantumBilling.Compliance do
           private: task.private,
           remind_at: task.remind_at,
           email_reminder: task.email_reminder
-        }
-        |> Repo.insert()
-        |> after_change(scope, :create_compliance_task)
-      end)
+        })
     end
-  end
-
-  defp next_exists?(scope, task, due_date) do
-    in_business(scope, fn ->
-      Repo.exists?(
-        from t in Task,
-          where:
-            t.title == ^task.title and t.kind == ^task.kind and t.due_date == ^due_date and
-              t.id != ^task.id
-      )
-    end)
   end
 
   # Only the author can change privacy and email settings.
@@ -458,19 +490,25 @@ defmodule QuantumBilling.Compliance do
   end
 
   defp after_change({:ok, task} = result, scope, action) do
-    Audit.log_event(action, "ComplianceTask", task.id,
-      user_id: scope.user.id,
-      details: %{title: task.title, due_date: task.due_date}
-    )
-
-    # A task already inside its window should not wait for the next sweep.
-    remind_due_tasks(DateTime.utc_now())
-    _ = Calendars.enqueue_sync()
-
+    audit_task_change(task, scope, action)
+    refresh_task_reminders()
     result
   end
 
   defp after_change(error, _scope, _action), do: error
+
+  defp audit_task_change(task, scope, action) do
+    Audit.log_event(action, "ComplianceTask", task.id,
+      user_id: scope.user.id,
+      details: %{title: task.title, due_date: task.due_date}
+    )
+  end
+
+  defp refresh_task_reminders do
+    # A task already inside its window should not wait for the next sweep.
+    remind_due_tasks(DateTime.utc_now())
+    _ = Calendars.enqueue_sync()
+  end
 
   defp in_business(%Scope{business: business}, fun), do: Repo.with_business(business, fun)
 
