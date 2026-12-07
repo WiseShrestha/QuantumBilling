@@ -227,6 +227,32 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
       assert Invoices.get_invoice!(invoice.id).status == invoice.status
     end
 
+    test "in live IRP mode, an invoice issued without a GSTIN is refused with the reason", %{
+      conn: conn
+    } do
+      saved = Map.new(~w(IRP_CLIENT_ID IRP_CLIENT_SECRET IRP_SANDBOX), &{&1, System.get_env(&1)})
+
+      on_exit(fn ->
+        Enum.each(saved, fn
+          {key, nil} -> System.delete_env(key)
+          {key, value} -> System.put_env(key, value)
+        end)
+      end)
+
+      System.put_env("IRP_CLIENT_ID", "id")
+      System.put_env("IRP_CLIENT_SECRET", "secret")
+      System.put_env("IRP_SANDBOX", "false")
+
+      invoice =
+        QuantumBilling.Repo.update!(Ecto.Changeset.change(create_invoice(), company_gstin: nil))
+
+      {:ok, view, _} = live(conn, ~p"/invoices/#{invoice.id}")
+      view |> element("#drawer-generate-irn") |> render_click()
+
+      assert has_element?(view, "#flash-error", "issued without your GSTIN")
+      assert Invoices.get_invoice!(invoice.id).status == invoice.status
+    end
+
     test "holds the status and every action, behind one header button", %{conn: conn} do
       invoice = create_invoice()
 

@@ -725,7 +725,8 @@ defmodule QuantumBilling.Invoices do
 
   Returns `{:ok, :queued}`, `{:ok, :already_registered}` or `{:error, reason}`:
   `:gst_only` for a VAT business or invoice, and `{:einvoice_ineligible, message}`
-  for a buyer without a GSTIN. The status becomes "Pending E-Invoice" until the
+  for a buyer without a GSTIN or, in live IRP mode, an invoice that
+  `EInvoice.registration_gstin/2` refuses. The status becomes "Pending E-Invoice" until the
   job finishes.
   """
   def queue_einvoice(%Invoice{irn: irn}) when is_binary(irn) and irn != "" do
@@ -734,7 +735,8 @@ defmodule QuantumBilling.Invoices do
 
   def queue_einvoice(%Invoice{} = invoice) do
     with :ok <- QuantumBilling.Tax.ensure_gst(invoice),
-         true <- QuantumBilling.EInvoice.eligible?(invoice) do
+         true <- QuantumBilling.EInvoice.eligible?(invoice),
+         :ok <- ensure_registration_gstin(invoice) do
       enqueue_einvoice(invoice)
     else
       false ->
@@ -742,6 +744,19 @@ defmodule QuantumBilling.Invoices do
 
       error ->
         error
+    end
+  end
+
+  # Checked here as well as in the client so the user sees why at once; a
+  # failure inside the job only shows as "E-Invoice Failed".
+  defp ensure_registration_gstin(invoice) do
+    if QuantumBilling.EInvoice.IRPClient.live?() do
+      case QuantumBilling.EInvoice.registration_gstin(invoice, Settings.get_organization()) do
+        {:ok, _gstin} -> :ok
+        {:error, message} -> {:error, {:einvoice_ineligible, message}}
+      end
+    else
+      :ok
     end
   end
 
