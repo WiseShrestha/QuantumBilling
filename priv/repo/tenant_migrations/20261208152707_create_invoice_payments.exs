@@ -77,7 +77,15 @@ defmodule QuantumBilling.Repo.TenantMigrations.CreateInvoicePayments do
     """)
   end
 
+  # The code before this migration knows no "Partially Paid", so such an
+  # invoice goes back to the status it had before any payment came in.
   def down do
+    execute("""
+    UPDATE "#{prefix()}"."invoices"
+    SET status = CASE WHEN irn IS NOT NULL THEN 'E-Invoice Generated' ELSE 'Draft' END
+    WHERE status = 'Partially Paid'
+    """)
+
     alter table(:invoices) do
       remove :amount_paid
     end
