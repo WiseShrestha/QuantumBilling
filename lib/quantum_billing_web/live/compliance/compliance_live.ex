@@ -260,13 +260,15 @@ defmodule QuantumBillingWeb.ComplianceLive do
   defp change_task(socket, id, action) do
     scope = socket.assigns.current_scope
 
-    case Compliance.get_task(scope, id) do
-      nil ->
+    with %Task{} = task <- Compliance.get_task(scope, id),
+         {:ok, _task} <- action.(scope, task) do
+      {:noreply, socket |> assign(:selected, nil) |> load_rows()}
+    else
+      missing when missing in [nil, {:error, :not_found}] ->
         {:noreply, task_gone(socket)}
 
-      task ->
-        {:ok, _task} = action.(scope, task)
-        {:noreply, socket |> assign(:selected, nil) |> load_rows()}
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, "Could not update the task. Please try again.")}
     end
   end
 

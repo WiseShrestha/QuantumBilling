@@ -189,8 +189,19 @@ defmodule QuantumBilling.Invoices do
   def outstanding_by_client(client_ids \\ nil) do
     invoices =
       from i in Invoice.kept(),
-        where: not is_nil(i.client_id) and i.status not in ["Paid", "Cancelled"],
-        select: %{client_id: i.client_id, amount: i.grand_total}
+        where: not is_nil(i.client_id) and i.status != "Cancelled",
+        select: %{
+          client_id: i.client_id,
+          amount:
+            fragment(
+              "CASE WHEN ? = 'Paid' THEN ? - COALESCE(?, ?) ELSE ? END",
+              i.status,
+              i.grand_total,
+              i.settled_amount,
+              i.grand_total,
+              i.grand_total
+            )
+        }
 
     notes =
       from n in CreditNote,
@@ -505,6 +516,9 @@ defmodule QuantumBilling.Invoices do
   With `quotation_id:` the invoice is the conversion of that quotation: the
   quotation row is locked, must be Accepted and not yet converted, and the
   invoice is linked to it. Otherwise `{:error, :quotation_not_convertible}`.
+  A change to the accepted total or currency returns
+  `{:error, {:quotation_total_changed, totals}}` unless `:confirmed_quotation_total`
+  matches the recalculated `{amount, currency}`.
   `user_id:` is recorded on the conversion's audit row.
   """
   def create_invoice(attrs, opts \\ []) do
@@ -526,7 +540,7 @@ defmodule QuantumBilling.Invoices do
     |> Multi.run(:quotation, fn repo, _changes ->
       lock_convertible_quotation(repo, quotation_id)
     end)
-    |> Multi.insert(:invoice, fn %{organization: locked, quotation: quotation} ->
+    |> Multi.run(:invoice, fn repo, %{organization: locked, quotation: quotation} ->
       trusted =
         %{}
         |> with_number(locked)
@@ -538,7 +552,11 @@ defmodule QuantumBilling.Invoices do
         |> Map.put(:payee_snapshot, Organization.payee_snapshot(locked))
         |> with_quotation(quotation)
 
-      Invoice.changeset(%Invoice{}, attrs, trusted)
+      changeset = Invoice.changeset(%Invoice{}, attrs, trusted)
+
+      with :ok <- confirm_quotation_total(changeset, quotation, opts) do
+        repo.insert(changeset)
+      end
     end)
     |> Multi.run(:advance_number, fn repo, %{organization: organization} ->
       # Without a settings row every invoice would get number 1.
@@ -593,6 +611,24 @@ defmodule QuantumBilling.Invoices do
         {:error, reason}
     end
   end
+
+  defp confirm_quotation_total(%Ecto.Changeset{valid?: true} = changeset, quotation, opts)
+       when not is_nil(quotation) do
+    confirmation = Keyword.get(opts, :confirmed_quotation_total)
+
+    case QuantumBilling.Quotations.conversion_total_change(
+           quotation,
+           Ecto.Changeset.apply_changes(changeset)
+         ) do
+      %{proposed: proposed} = totals when proposed != confirmation ->
+        {:error, {:quotation_total_changed, totals}}
+
+      _matching_or_confirmed ->
+        :ok
+    end
+  end
+
+  defp confirm_quotation_total(_changeset, _quotation, _opts), do: :ok
 
   defp lock_convertible_quotation(_repo, nil), do: {:ok, nil}
 
@@ -689,7 +725,8 @@ defmodule QuantumBilling.Invoices do
 
   Returns `{:ok, :queued}`, `{:ok, :already_registered}` or `{:error, reason}`:
   `:gst_only` for a VAT business or invoice, and `{:einvoice_ineligible, message}`
-  for a buyer without a GSTIN. The status becomes "Pending E-Invoice" until the
+  for a buyer without a GSTIN or, in live IRP mode, an invoice that
+  `EInvoice.registration_gstin/2` refuses. The status becomes "Pending E-Invoice" until the
   job finishes.
   """
   def queue_einvoice(%Invoice{irn: irn}) when is_binary(irn) and irn != "" do
@@ -698,7 +735,8 @@ defmodule QuantumBilling.Invoices do
 
   def queue_einvoice(%Invoice{} = invoice) do
     with :ok <- QuantumBilling.Tax.ensure_gst(invoice),
-         true <- QuantumBilling.EInvoice.eligible?(invoice) do
+         true <- QuantumBilling.EInvoice.eligible?(invoice),
+         :ok <- ensure_registration_gstin(invoice) do
       enqueue_einvoice(invoice)
     else
       false ->
@@ -706,6 +744,19 @@ defmodule QuantumBilling.Invoices do
 
       error ->
         error
+    end
+  end
+
+  # Checked here as well as in the client so the user sees why at once; a
+  # failure inside the job only shows as "E-Invoice Failed".
+  defp ensure_registration_gstin(invoice) do
+    if QuantumBilling.EInvoice.IRPClient.live?() do
+      case QuantumBilling.EInvoice.registration_gstin(invoice, Settings.get_organization()) do
+        {:ok, _gstin} -> :ok
+        {:error, message} -> {:error, {:einvoice_ineligible, message}}
+      end
+    else
+      :ok
     end
   end
 

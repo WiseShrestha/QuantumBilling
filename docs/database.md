@@ -344,6 +344,7 @@ A saved invoice contains both relationships and snapshots. Editing a customer's 
 | `export_type` | `varchar(255)` | Nullable; `DOMESTIC` |
 | `lut_number` | `varchar(255)` | Nullable |
 | `razorpay_payment_link_id`, `razorpay_payment_url`, `razorpay_payment_id` | `varchar(255)` | Nullable; payment references |
+| `razorpay_payment_link_amount`, `settled_amount` | `bigint` minor units | Nullable. The first records the balance sent when a link was created. The second records the balance at settlement. A missing snapshot uses the original invoice total. |
 | `public_token` | `varchar(255)` | Nullable in SQL; unique |
 | `deleted_at` | timestamp | Nullable; Bin marker |
 | `quotation_id` | `bigint` FK → same-schema `quotations.id` | Nullable; unique; delete sets `NULL`. The quotation this invoice was converted from. Set only by the conversion, never from params |
@@ -725,6 +726,7 @@ Tasks and reminders added by hand on the Compliance page. GST obligations are ca
 | `remind_days_before` | `integer` | Required; `1` |
 | `custom_category` | `varchar(255)` | Nullable; the user's own category name when `category` is `custom` |
 | `repeat` | `varchar(255)` | Required; `none` (or `weekly`, `monthly`, `quarterly`, `yearly`) |
+| `repeat_scheduled_at` | `timestamp(0)` | Nullable. Records that this occurrence already created its successor. |
 | `private` | `boolean` | Required; `false`. True shows the task and its reminder only to `created_by_id` |
 | `remind_at` | `time(0)` | Nullable; time of day the reminder fires, start of day if null |
 | `email_reminder` | `boolean` | Required; `false`. True also emails the reminder |

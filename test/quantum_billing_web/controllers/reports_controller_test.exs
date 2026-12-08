@@ -5,6 +5,16 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
 
   setup :register_and_log_in_user
 
+  @rc_columns [
+    "Total Tax",
+    "Grand Total",
+    "Reverse Charge",
+    "RC CGST",
+    "RC SGST",
+    "RC IGST",
+    "RC Cess"
+  ]
+
   describe "GET /reports/export" do
     test "downloads a CSV attachment", %{conn: conn} do
       conn = get(conn, ~p"/reports/export")
@@ -81,7 +91,7 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
       body = response(conn, 200)
 
       assert body =~
-               "Date,Invoice Number,Client,GSTIN,Status,Tax Type,Taxable Value,CGST,SGST,IGST,Cess,Total Tax,Grand Total"
+               "Date,Invoice Number,Client,GSTIN,Status,Tax Type,Taxable Value,CGST,SGST,IGST,Cess,Total Tax,Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess"
     end
 
     test "the sales register adds a column per active invoice field", %{conn: conn} do
@@ -112,8 +122,111 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         |> response(200)
 
       [header | rows] = String.split(body, "\r\n", trim: true)
-      assert String.ends_with?(header, "Grand Total,Deposit")
+
+      assert String.ends_with?(
+               header,
+               "Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess,Deposit"
+             )
+
       assert Enum.any?(rows, &String.ends_with?(&1, ",1250.50"))
+    end
+
+    test "exports GST reverse-charge amounts separately from charged tax", %{conn: conn} do
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "RCM-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        # A comma in a cell must not shift the columns after it.
+        client_name: "Acme, Legal Services",
+        taxable_value: 1_000_000,
+        cgst_amount: 0,
+        sgst_amount: 0,
+        igst_amount: 0,
+        cess_amount: 0,
+        reverse_charge: true,
+        rc_cgst_amount: 90_000,
+        rc_sgst_amount: 90_000,
+        rc_igst_amount: 0,
+        rc_cess_amount: 0,
+        round_off: 0
+      })
+
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "FORWARD-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        taxable_value: 1_000_000,
+        cgst_amount: 90_000,
+        sgst_amount: 90_000,
+        igst_amount: 0,
+        cess_amount: 0,
+        reverse_charge: false,
+        rc_cgst_amount: 0,
+        rc_sgst_amount: 0,
+        rc_igst_amount: 0,
+        rc_cess_amount: 0,
+        round_off: 0
+      })
+
+      rows = sales_register(conn)
+      reverse = Enum.find(rows, &(&1["Invoice Number"] == "RCM-REPORT"))
+      forward = Enum.find(rows, &(&1["Invoice Number"] == "FORWARD-REPORT"))
+
+      assert reverse["Client"] == "Acme, Legal Services"
+
+      assert Map.take(reverse, @rc_columns) == %{
+               "Total Tax" => "0.00",
+               "Grand Total" => "10000.00",
+               "Reverse Charge" => "Y",
+               "RC CGST" => "900.00",
+               "RC SGST" => "900.00",
+               "RC IGST" => "0.00",
+               "RC Cess" => "0.00"
+             }
+
+      assert Map.take(forward, @rc_columns) == %{
+               "Total Tax" => "1800.00",
+               "Grand Total" => "11800.00",
+               "Reverse Charge" => "N",
+               "RC CGST" => "0.00",
+               "RC SGST" => "0.00",
+               "RC IGST" => "0.00",
+               "RC Cess" => "0.00"
+             }
+    end
+
+    test "exports VAT reverse-charge flag", %{conn: conn} do
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "VAT-RCM-REPORT",
+        invoice_date: Date.utc_today(),
+        status: "Sent",
+        tax_regime: "vat",
+        taxable_value: 1_000_000,
+        vat_amount: 0,
+        reverse_charge: true,
+        round_off: 0
+      })
+
+      body =
+        conn
+        |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
+        |> response(200)
+
+      [header | _rows] = String.split(body, "\r\n", trim: true)
+
+      assert header =~ "GSTIN / VAT No."
+      assert header =~ "VAT,Total Tax,Grand Total,Reverse Charge,RC CGST,RC SGST,RC IGST,RC Cess"
+
+      row = conn |> sales_register() |> Enum.find(&(&1["Invoice Number"] == "VAT-RCM-REPORT"))
+
+      assert Map.take(row, ["Reverse Charge", "RC CGST", "RC SGST", "RC IGST", "RC Cess"]) ==
+               %{
+                 "Reverse Charge" => "Y",
+                 "RC CGST" => "0.00",
+                 "RC SGST" => "0.00",
+                 "RC IGST" => "0.00",
+                 "RC Cess" => "0.00"
+               }
     end
 
     test "requires authentication" do
@@ -121,5 +234,19 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
 
       assert response(conn, 403)
     end
+  end
+
+  # The sales register as one map per row, keyed by column header. Parsed as
+  # real CSV, so quoted cells with commas stay whole.
+  defp sales_register(conn) do
+    body =
+      conn
+      |> get(~p"/reports/export?#{[report_type: "Sales Register", date_range: "This Year"]}")
+      |> response(200)
+
+    {:ok, %{headers: headers, rows: rows}} =
+      QuantumBilling.Spreadsheet.parse(body, "sales-register.csv")
+
+    Enum.map(rows, &(headers |> Enum.zip(&1) |> Map.new()))
   end
 end
