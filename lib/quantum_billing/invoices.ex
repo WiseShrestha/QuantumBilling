@@ -2,8 +2,8 @@ defmodule QuantumBilling.Invoices do
   @moduledoc """
   GST invoices.
 
-  Numbers are taken from `invoice_next_number` in the same transaction as the
-  insert, so the series has no duplicates. Deleting moves an invoice to the
+  Numbers are taken from the invoice series (`QuantumBilling.Numbering`) in
+  the same transaction as the insert, so the series has no duplicates or gaps. Deleting moves an invoice to the
   Bin; every read goes through `Invoice.kept/1`, so binned invoices are hidden.
   """
 
@@ -17,6 +17,7 @@ defmodule QuantumBilling.Invoices do
   alias QuantumBilling.Events
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Notifications
+  alias QuantumBilling.Numbering
   alias QuantumBilling.Paging
   alias QuantumBilling.Repo
   alias QuantumBilling.Settings
@@ -527,10 +528,15 @@ defmodule QuantumBilling.Invoices do
     |> Multi.run(:quotation, fn repo, _changes ->
       lock_convertible_quotation(repo, quotation_id)
     end)
-    |> Multi.insert(:invoice, fn %{organization: locked, quotation: quotation} ->
+    # From the invoice's own date, so a backdated invoice takes its own
+    # financial year's number.
+    |> Multi.run(:number, fn repo, %{organization: locked} ->
+      Numbering.reserve(repo, :invoice, locked, document_date(attrs, :invoice_date, locked))
+    end)
+    |> Multi.insert(:invoice, fn %{organization: locked, quotation: quotation, number: number} ->
       trusted =
         %{}
-        |> with_number(locked)
+        |> Map.put(:invoice_number, number.number)
         |> with_company_snapshot(locked)
         |> with_layout_snapshot(template, organization)
         |> Map.put(:default_currency, Organization.currency_code(locked))
@@ -539,13 +545,9 @@ defmodule QuantumBilling.Invoices do
 
       Invoice.changeset(%Invoice{}, attrs, trusted)
     end)
-    |> Multi.run(:advance_number, fn repo, %{organization: organization} ->
-      # Without a settings row every invoice would get number 1.
-      organization
-      |> Ecto.Changeset.change(%{
-        invoice_next_number: (organization.invoice_next_number || 1) + 1
-      })
-      |> repo.insert_or_update()
+    # Without a settings row every invoice would get number 1.
+    |> Multi.run(:advance_number, fn repo, %{organization: organization, number: number} ->
+      Numbering.advance(repo, number, organization)
     end)
     |> Repo.transaction()
     |> case do
@@ -641,6 +643,12 @@ defmodule QuantumBilling.Invoices do
       |> Invoice.changeset(
         drop_layout_unless_draft(attrs, invoice),
         refresh_layout(attrs, invoice)
+      )
+      |> Numbering.validate_date_in_series(
+        :invoice,
+        :invoice_number,
+        :invoice_date,
+        Settings.get_organization()
       )
 
     changeset
@@ -940,9 +948,21 @@ defmodule QuantumBilling.Invoices do
 
   defp announce({:error, _changeset} = result, _action, _opts), do: result
 
-  # Trusted fields: decided by the application, never by params.
-  defp with_number(trusted, organization) do
-    Map.put(trusted, :invoice_number, Settings.next_invoice_number(organization))
+  @doc """
+  The date a new document is numbered by: `field` of `attrs` (string or atom
+  key) when it is a valid date, else today where the business is. A
+  document with no valid date fails its changeset anyway.
+  """
+  def document_date(attrs, field, %Organization{} = organization) do
+    value = Map.get(attrs, field) || Map.get(attrs, to_string(field))
+
+    case Ecto.Type.cast(:date, value) do
+      {:ok, %Date{} = date} ->
+        date
+
+      _blank_or_invalid ->
+        QuantumBilling.Compliance.local_date(DateTime.utc_now(), organization.timezone)
+    end
   end
 
   defp with_company_snapshot(trusted, organization) do

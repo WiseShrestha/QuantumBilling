@@ -170,6 +170,25 @@ Saving an invoice consumes the next configured number and advances the counter i
 
 GST (Rule 46(b) of the CGST Rules) limits a document number to 16 characters: letters, digits, `-` and `/`. Settings → Invoice checks each series' prefix, padding and next number against that limit and refuses to save a combination that would produce a longer number. A prefix must start with a letter or a digit from 1 to 9. The panel previews the next invoice, credit-note, debit-note and quotation numbers as you type.
 
+Rule 46(b) also asks for numbers "unique for a financial year". A prefix can carry the period, and each period then has its own counter:
+
+| Token | Becomes, for a document dated 31 Mar 2026 | For 1 Apr 2026 |
+| --- | --- | --- |
+| `{FY}` | `25-26` | `26-27` |
+| `{FYYY}` | `2025-26` | `2026-27` |
+| `{YY}` | `26` | `26` |
+| `{MM}` | `03` | `04` |
+
+The financial year runs from 1 April to 31 March. With `INV/{FY}/` the last invoice of March is, say, `INV/25-26/0042` and the first of April is `INV/26-27/0001`, with no step on 1 April. A prefix with a token is followed by `-` unless it already ends in `/` or `-`; a prefix without one numbers exactly as before.
+
+- **The document's own date chooses the period**, not the day it is raised. An invoice dated 31 March and raised on 2 April takes the next 25-26 number. A Draft can't then be moved to a date in another period, because its number would belong to the wrong series; a date in the same period is fine.
+- **Credit notes, debit notes and quotations** take tokens the same way. A note is dated on the day it is raised, so it takes that day's period.
+- **Next Number in Settings** is the next number of the current period when the prefix has a token. Changing it sets that period's counter. A save that leaves it alone does not move the counter back.
+- **Validation** fills the tokens in for several sample dates and refuses a prefix whose rendered form is over 12 characters, whose numbers would be over 16, or that would start with `0` (`{MM}` first, in January). It names any `{…}` it doesn't know.
+- **A prefix without a year never restarts.** The panel says so for each series without one, once any series uses a token.
+
+GSTR-1 Table 13 groups documents by the part of the number before its trailing digits, so a return that spans 31 March and 1 April reports each year's range on its own row.
+
 The document stores copies of customer and issuing-company details alongside the client relationship. The company snapshot is populated at creation, so subsequent company setting changes do not automatically replace the issuer block on saved invoices.
 
 The selected design's layout XML is also copied to the invoice. A Draft can refresh that layout snapshot when edited; a document beyond Draft keeps its saved layout. Template accent color and the organization logo are read live, so a historical document can still change its branding when those values change.
@@ -409,7 +428,7 @@ The Bin at `/bin` brings together deleted invoices, quotations, clients, e-way b
 
 Restoration can fail when a business identity was reused: another client may now hold the same GSTIN, or an invoice may have acquired another live e-way bill. Permanent deletion is only offered for records already in the Bin. Purging an invoice cascades its related invoice items, notes, and e-way bills; referenced templates and clients linked to credit notes have additional restrictions.
 
-Backup export writes versioned JSON (version 3.3) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills/Part-B history, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
+Backup export writes versioned JSON (version 3.3) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills/Part-B history, recurring profiles, notes, compliance tasks, returns marked filed, each period's numbering counter, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
 
 Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Reconfigure credentials and verify logo availability after moving data to a new environment.
 

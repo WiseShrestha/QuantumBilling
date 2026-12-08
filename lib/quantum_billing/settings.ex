@@ -10,6 +10,7 @@ defmodule QuantumBilling.Settings do
   alias QuantumBilling.Currency
   alias QuantumBilling.Events
   alias QuantumBilling.InstallationSettings
+  alias QuantumBilling.Numbering
   alias QuantumBilling.Repo
   alias QuantumBilling.Settings.Organization
 
@@ -166,7 +167,46 @@ defmodule QuantumBilling.Settings do
     end)
   end
 
+  # A series with a date token keeps its next number per period: the form's
+  # "next number" is this period's, so it is written to the period's counter.
+  defp save(changeset, :invoice) do
+    Repo.transaction(fn ->
+      with {:ok, saved} <- Repo.insert_or_update(changeset),
+           :ok <- put_period_counters(saved, changeset) do
+        saved
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
   defp save(changeset, _section), do: Repo.insert_or_update(changeset)
+
+  # Only a series whose prefix or next number this save changed: a stale
+  # next number in a form built without `with_period_counters/1` must not
+  # move a counter back.
+  defp put_period_counters(%Organization{} = organization, changeset) do
+    date = Compliance.local_date(DateTime.utc_now(), organization.timezone)
+
+    Enum.reduce_while(Numbering.series(), :ok, fn series, :ok ->
+      {prefix_field, next_field} = Numbering.fields(series)
+      prefix = Map.get(organization, prefix_field)
+      next = Map.get(organization, next_field)
+
+      changed? =
+        Ecto.Changeset.changed?(changeset, prefix_field) or
+          Ecto.Changeset.changed?(changeset, next_field)
+
+      if changed? and Numbering.tokens?(prefix) do
+        case Numbering.put_next(Repo, series, prefix, date, next) do
+          {:ok, _counter} -> {:cont, :ok}
+          {:error, reason} -> {:halt, {:error, reason}}
+        end
+      else
+        {:cont, :ok}
+      end
+    end)
+  end
 
   @doc "`organization` with the installation's sign-in rules filled in, for the Security form."
   def with_installation_rules(%Organization{} = organization) do
@@ -186,45 +226,53 @@ defmodule QuantumBilling.Settings do
   end
 
   @doc """
-  The invoice number that would be issued next, e.g. `"INV-0001"`.
+  The invoice number that would be issued next, e.g. `"INV-0001"`, for an
+  invoice dated `date` (today where the business is).
   """
-  def next_invoice_number(%Organization{} = organization) do
-    Organization.document_number(
-      organization.invoice_prefix || "INV",
-      organization.invoice_next_number || 1,
-      organization.invoice_number_padding
-    )
+  def next_invoice_number(%Organization{} = organization, date \\ nil) do
+    Numbering.peek(:invoice, organization, date || Compliance.local_date())
   end
 
   @doc """
   The number the next note of `note_type` (`"Credit"` or `"Debit"`) would get,
   e.g. `"CN-0001"`. Notes use the invoice padding.
   """
-  def next_note_number(%Organization{} = organization, "Credit") do
-    Organization.document_number(
-      organization.credit_note_prefix || "CN",
-      organization.credit_note_next_number || 1,
-      organization.invoice_number_padding
-    )
+  def next_note_number(organization, note_type, date \\ nil)
+
+  def next_note_number(%Organization{} = organization, "Credit", date) do
+    Numbering.peek(:credit_note, organization, date || Compliance.local_date())
   end
 
-  def next_note_number(%Organization{} = organization, "Debit") do
-    Organization.document_number(
-      organization.debit_note_prefix || "DN",
-      organization.debit_note_next_number || 1,
-      organization.invoice_number_padding
-    )
+  def next_note_number(%Organization{} = organization, "Debit", date) do
+    Numbering.peek(:debit_note, organization, date || Compliance.local_date())
   end
 
   @doc """
   The number the next quotation would get, e.g. `"QT-0001"`. Quotations use
   the invoice padding.
   """
-  def next_quotation_number(%Organization{} = organization) do
-    Organization.document_number(
-      organization.quotation_prefix || "QT",
-      organization.quotation_next_number || 1,
-      organization.invoice_number_padding
-    )
+  def next_quotation_number(%Organization{} = organization, date \\ nil) do
+    Numbering.peek(:quotation, organization, date || Compliance.local_date())
+  end
+
+  @doc """
+  `organization` with the next number of each series whose prefix carries a
+  date token read from this period's counter, so the settings form shows
+  and edits the number the next document will really take.
+  """
+  def with_period_counters(%Organization{} = organization, date \\ nil) do
+    date = date || Compliance.local_date()
+
+    Enum.reduce(Numbering.series(), organization, fn series, organization ->
+      {prefix_field, next_field} = Numbering.fields(series)
+      prefix = Map.get(organization, prefix_field)
+
+      if Numbering.tokens?(prefix) and Repo.business() do
+        counter = Numbering.peek_counter(series, prefix, date)
+        Map.put(organization, next_field, counter)
+      else
+        organization
+      end
+    end)
   end
 end

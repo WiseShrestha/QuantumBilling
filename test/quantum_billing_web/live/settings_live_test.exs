@@ -313,6 +313,41 @@ defmodule QuantumBillingWeb.SettingsLiveTest do
       assert organization.debit_note_next_number == 3
     end
 
+    test "the invoice panel previews a financial-year series", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/invoice")
+
+      assert has_element?(view, "#settings-number-tokens")
+      refute has_element?(view, "#settings-number-no-reset-invoice")
+
+      view
+      |> form("#settings-form", %{
+        "organization" => %{"invoice_prefix" => "INV/{FY}/", "credit_note_prefix" => "CN"}
+      })
+      |> render_change()
+
+      fy = QuantumBilling.Numbering.render_prefix("{FY}", QuantumBilling.Compliance.local_date())
+
+      assert view |> element("#settings-number-preview") |> render() =~ "INV/#{fy}/0001"
+      # With one series restarting, say which others never will.
+      assert has_element?(view, "#settings-number-no-reset-credit_note")
+      refute has_element?(view, "#settings-number-no-reset-invoice")
+
+      view |> form("#settings-form") |> render_submit()
+      assert Settings.get_organization().invoice_prefix == "INV/{FY}/"
+    end
+
+    test "the invoice panel names a token it doesn't know", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/invoice")
+
+      html =
+        view
+        |> form("#settings-form", %{"organization" => %{"invoice_prefix" => "INV/{YEAR}/"}})
+        |> render_submit()
+
+      assert html =~ "{YEAR}"
+      assert Settings.get_organization().invoice_prefix == "INV"
+    end
+
     test "the invoice panel refuses numbers longer than GST allows", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/settings/invoice")
 

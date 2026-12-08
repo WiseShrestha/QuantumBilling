@@ -24,6 +24,7 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Invoices.InvoiceItem
   alias QuantumBilling.Money.Paise
+  alias QuantumBilling.Numbering.DocumentCounter
   alias QuantumBilling.Quotations.Quotation
   alias QuantumBilling.Quotations.QuotationItem
   alias QuantumBilling.Recurring.RecurringProfile
@@ -151,6 +152,10 @@ defmodule QuantumBilling.Backup do
   # Returns marked filed. No author, for the same reason as tasks.
   @compliance_filing_fields ~w(id type period_key filed_on arn note inserted_at)a
 
+  # Counters of the series that restart each period; without them a restored
+  # business would number this year's documents from 1 again.
+  @document_counter_fields ~w(id series period_key next_number)a
+
   # Parents before children, so foreign keys resolve on restore.
   @sections [
     {:field_definitions, FieldDefinition, @field_definition_fields},
@@ -168,6 +173,7 @@ defmodule QuantumBilling.Backup do
     {:credit_notes, CreditNote, @credit_note_fields},
     {:compliance_tasks, ComplianceTask, @compliance_task_fields},
     {:compliance_filings, ComplianceFiling, @compliance_filing_fields},
+    {:document_counters, DocumentCounter, @document_counter_fields},
     {:audit_logs, AuditLog, @audit_fields}
   ]
 
@@ -257,6 +263,7 @@ defmodule QuantumBilling.Backup do
           Repo.delete_all(AuditLog)
           Repo.delete_all(ComplianceTask)
           Repo.delete_all(ComplianceFiling)
+          Repo.delete_all(DocumentCounter)
           Repo.delete_all(CreditNote)
           Repo.delete_all(InvoiceItem)
           Repo.delete_all(PartBUpdate)
@@ -282,7 +289,7 @@ defmodule QuantumBilling.Backup do
           Enum.each(
             ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates
                invoice_templates design_assets recurring_profiles credit_notes compliance_tasks
-               compliance_filings audit_logs),
+               compliance_filings document_counters audit_logs),
             &resync_sequence/1
           )
 

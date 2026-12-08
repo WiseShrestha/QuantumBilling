@@ -29,6 +29,7 @@ defmodule QuantumBilling.Quotations do
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Invoices.InvoiceItem
   alias QuantumBilling.Money
+  alias QuantumBilling.Numbering
   alias QuantumBilling.Paging
   alias QuantumBilling.QuotationNotifier
   alias QuantumBilling.Quotations.Quotation
@@ -254,9 +255,13 @@ defmodule QuantumBilling.Quotations do
         organization -> {:ok, organization}
       end
     end)
-    |> Multi.insert(:quotation, fn %{organization: locked} ->
+    |> Multi.run(:number, fn repo, %{organization: locked} ->
+      date = Invoices.document_date(attrs, :quotation_date, locked)
+      Numbering.reserve(repo, :quotation, locked, date)
+    end)
+    |> Multi.insert(:quotation, fn %{organization: locked, number: number} ->
       trusted =
-        %{number: Settings.next_quotation_number(locked), user_id: actor_user_id(actor)}
+        %{number: number.number, user_id: actor_user_id(actor)}
         |> Map.merge(Invoices.company_snapshot(locked))
         |> Map.merge(Invoices.layout_snapshot(template))
         |> Map.put(:default_currency, Organization.currency_code(locked))
@@ -264,12 +269,8 @@ defmodule QuantumBilling.Quotations do
 
       Quotation.changeset(%Quotation{}, attrs, trusted)
     end)
-    |> Multi.run(:advance_number, fn repo, %{organization: organization} ->
-      organization
-      |> Ecto.Changeset.change(%{
-        quotation_next_number: (organization.quotation_next_number || 1) + 1
-      })
-      |> repo.insert_or_update()
+    |> Multi.run(:advance_number, fn repo, %{organization: organization, number: number} ->
+      Numbering.advance(repo, number, organization)
     end)
     |> Repo.transaction()
     |> case do
@@ -298,6 +299,12 @@ defmodule QuantumBilling.Quotations do
       quotation
       |> Repo.preload(:items)
       |> Quotation.changeset(attrs, trusted)
+      |> Numbering.validate_date_in_series(
+        :quotation,
+        :number,
+        :quotation_date,
+        Settings.get_organization()
+      )
       |> Repo.update()
       |> case do
         {:ok, quotation} ->

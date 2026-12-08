@@ -8,6 +8,7 @@ defmodule QuantumBilling.CreditNotes do
   alias QuantumBilling.CreditNotes.CreditNote
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Money
+  alias QuantumBilling.Numbering
   alias QuantumBilling.Repo
   alias QuantumBilling.Settings
   alias QuantumBilling.Settings.Organization
@@ -101,11 +102,24 @@ defmodule QuantumBilling.CreditNotes do
     |> Multi.run(:creditable, fn repo, %{invoice: locked} ->
       {:ok, if(locked, do: creditable(repo, locked), else: 0)}
     end)
-    |> Multi.insert(:note, fn %{organization: org, invoice: locked, creditable: creditable} ->
+    |> Multi.run(:number, fn repo, %{organization: org} ->
+      Numbering.reserve(
+        repo,
+        number_series(note_type),
+        org,
+        Compliance.local_date(DateTime.utc_now(), org.timezone)
+      )
+    end)
+    |> Multi.insert(:note, fn %{
+                                organization: org,
+                                invoice: locked,
+                                creditable: creditable,
+                                number: number
+                              } ->
       current = locked || invoice
 
       trusted = %{
-        note_number: Settings.next_note_number(org, series(note_type)),
+        note_number: number.number,
         note_date: Compliance.local_date(DateTime.utc_now(), org.timezone),
         creditable: creditable,
         currency: current.currency
@@ -116,12 +130,8 @@ defmodule QuantumBilling.CreditNotes do
       |> refuse_closed_invoice(locked)
       |> put_breakdown(current)
     end)
-    |> Multi.run(:advance_number, fn repo, %{organization: organization, note: note} ->
-      field = next_number_field(note.note_type)
-
-      organization
-      |> Ecto.Changeset.change(%{field => (Map.get(organization, field) || 1) + 1})
-      |> repo.insert_or_update()
+    |> Multi.run(:advance_number, fn repo, %{organization: organization, number: number} ->
+      Numbering.advance(repo, number, organization)
     end)
     |> Multi.run(:invoice_status, fn repo, changes ->
       settle_status(repo, changes.invoice, changes.creditable, changes.note)
@@ -294,11 +304,8 @@ defmodule QuantumBilling.CreditNotes do
   defp reopened_status(_invoice), do: "Draft"
 
   # An unknown type still takes a number, and the changeset then refuses it.
-  defp series("Debit"), do: "Debit"
-  defp series(_credit_or_unknown), do: "Credit"
-
-  defp next_number_field("Debit"), do: :debit_note_next_number
-  defp next_number_field(_credit), do: :credit_note_next_number
+  defp number_series("Debit"), do: :debit_note
+  defp number_series(_credit_or_unknown), do: :credit_note
 
   defp invoice_tax(invoice) do
     (invoice.cgst_amount || 0) + (invoice.sgst_amount || 0) + (invoice.igst_amount || 0) +

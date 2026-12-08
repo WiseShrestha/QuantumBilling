@@ -364,41 +364,72 @@ defmodule QuantumBilling.Settings.Organization do
   # Every series must give numbers GST accepts (Rule 46(b), Rule 53). Only the
   # next number is checked: at the usual padding it takes thousands more
   # documents to grow a digit, and changing the prefix starts a new series.
+  # A prefix may carry date tokens ({FY}, {FYYY}, {YY}, {MM}); see
+  # QuantumBilling.Numbering.
   defp validate_series(changeset) do
     Enum.reduce(@series, changeset, fn {prefix, next}, changeset ->
       changeset
       |> validate_required([prefix, next])
-      |> validate_format(prefix, ~r/^[A-Za-z1-9][A-Za-z0-9\/-]*$/,
-        message: "must start with a letter or 1-9 and use only letters, numbers, - and /"
-      )
-      |> validate_length(prefix, max: 12)
+      |> validate_prefix(prefix)
       |> validate_number(next, greater_than: 0)
       |> validate_series_length(prefix, next)
     end)
   end
+
+  defp validate_prefix(changeset, field) do
+    validate_change(changeset, field, fn ^field, prefix ->
+      plain = Enum.reduce(QuantumBilling.Numbering.tokens(), prefix, &String.replace(&2, &1, "Y"))
+
+      cond do
+        token = QuantumBilling.Numbering.unknown_token(prefix) ->
+          [{field, "has #{token}; the tokens are {FY}, {FYYY}, {YY} and {MM}"}]
+
+        not Regex.match?(~r/^[A-Za-z1-9{][A-Za-z0-9\/{}-]*$/, prefix) or
+            not Regex.match?(~r/^[A-Za-z0-9\/-]+$/, plain) ->
+          [{field, "must start with a letter or 1-9 and use only letters, numbers, - and /"}]
+
+        String.length(QuantumBilling.Numbering.render_prefix(prefix, ~D[2026-01-15])) > 12 ->
+          [{field, "should be at most 12 characters once its tokens are filled in"}]
+
+        true ->
+          []
+      end
+    end)
+  end
+
+  # Checked for a date in each half of the calendar, so {MM} and a year
+  # token are both tried at their widest and at a leading zero.
+  @sample_dates [~D[2026-01-15], ~D[2026-11-15], ~D[2099-12-31]]
 
   defp validate_series_length(changeset, prefix, next) do
     if Keyword.has_key?(changeset.errors, prefix) or Keyword.has_key?(changeset.errors, next) or
          Keyword.has_key?(changeset.errors, :invoice_number_padding) do
       changeset
     else
-      number =
-        document_number(
-          get_field(changeset, prefix),
-          get_field(changeset, next),
-          get_field(changeset, :invoice_number_padding)
-        )
+      numbers =
+        for date <- @sample_dates do
+          QuantumBilling.Numbering.format(
+            get_field(changeset, prefix),
+            get_field(changeset, next),
+            get_field(changeset, :invoice_number_padding),
+            date
+          )
+        end
 
-      if QuantumBilling.Compliance.document_number_valid?(number) do
-        changeset
-      else
-        add_error(
-          changeset,
-          prefix,
-          "makes numbers longer than 16 characters (#{number}); shorten the prefix or padding"
-        )
+      case Enum.reject(numbers, &QuantumBilling.Compliance.document_number_valid?/1) do
+        [] ->
+          changeset
+
+        [number | _rest] ->
+          add_error(changeset, prefix, invalid_number_message(number))
       end
     end
+  end
+
+  defp invalid_number_message(number) do
+    if String.length(number) > 16,
+      do: "makes numbers longer than 16 characters (#{number}); shorten the prefix or padding",
+      else: "makes numbers GST does not accept (#{number}); a number can't start with 0"
   end
 
   defp validate_upi_vpa(changeset) do

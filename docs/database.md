@@ -351,7 +351,7 @@ Application statuses are Draft, Pending E-Invoice, E-Invoice Generated, E-Invoic
 
 `invoices_totals_non_negative` checks the taxable value, tax components, grand total, total item count, and total quantity. `round_off` is deliberately excluded because it can be negative. The application requires a line item and rejects a due date before the invoice date; those rules are not database checks.
 
-Invoice number allocation locks the business's organization row using `FOR UPDATE`, inserts the invoice, and advances `invoice_next_number` in the same Ecto transaction. A Draft also consumes a number. Binning or cancelling never returns a number to the series. The unique invoice-number index is the final duplicate backstop.
+Invoice number allocation locks the business's organization row using `FOR UPDATE`, inserts the invoice, and advances `invoice_next_number` in the same Ecto transaction. When the prefix carries a period token, allocation then locks that period's `document_counters` row instead and advances it; `invoice_next_number` is left alone. A Draft also consumes a number. Binning or cancelling never returns a number to the series. The unique invoice-number index is the final duplicate backstop.
 
 The changeset generates `public_token` from 24 cryptographically random bytes with an `inv_` prefix. It is stored as a usable bearer token, not hashed or encrypted; anyone with a public invoice URL can access that invoice's public page. SQL nullability preserves compatibility, while normal changeset writes fill a missing token.
 
@@ -506,6 +506,21 @@ Sources: [e-way bill schema](../lib/quantum_billing/e_way_bills/e_way_bill.ex), 
 The changeset requires `client_id` even though the database permits null after a client is physically deleted. Frequencies are Monthly/Quarterly/Annually and statuses Active/Paused in the application. The recurring sweep reads active, kept profiles by next-run date. Indexes cover `client_id`, `next_run_date`, `status`, `(status, next_run_date)`, and binned `deleted_at` rows. There is no separate recurring-item table or persisted foreign key from a generated invoice back to a profile. A generated invoice copies a profile's custom-field values into the active invoice fields with the same key and type.
 
 Source: [recurring-profile schema](../lib/quantum_billing/recurring/recurring_profile.ex), [recurring context](../lib/quantum_billing/recurring.ex).
+
+### `document_counters`
+
+The next number of each period of a series whose prefix carries a token such as `{FY}`. A series without a token keeps using its `*_next_number` column in `organization_settings` and has no rows here.
+
+| Columns | SQL type | Required/default |
+| --- | --- | --- |
+| `series` | `varchar(255)` | Required; `invoice`, `credit_note`, `debit_note` or `quotation` |
+| `period_key` | `varchar(255)` | Required; the rendered prefix, e.g. `INV/25-26/` |
+| `next_number` | `integer` | Required; `1`, greater than 0 |
+| `inserted_at`, `updated_at` | timestamp | Required |
+
+`(series, period_key)` is unique. Allocation locks the organization row first, as every series does, then inserts the period's row if missing (`ON CONFLICT DO NOTHING`) and selects it `FOR UPDATE`, so two documents in one period can't take the same number. Because the key is the rendered prefix, changing the prefix starts a new counter; changing it back finds the old one. Saving Settings → Invoice writes the current period's row only when that series' prefix or next number changed.
+
+Sources: [counter schema](../lib/quantum_billing/numbering/document_counter.ex), [numbering](../lib/quantum_billing/numbering.ex), [migration](../priv/repo/tenant_migrations/20261208151512_create_document_counters.exs).
 
 ### `field_definitions`
 
@@ -900,7 +915,7 @@ Sources: [schema-transfer migration](../priv/repo/migrations/20261015115410_move
 
 The application's JSON export is a business-data export, not a full PostgreSQL backup. Format version `3.3` stores money in minor units and can upgrade the supported older `2.0`, `2.1`, `3.0`, `3.1` and `3.2` files on restore; a file older than `3.3` has no quotations and restores with none. Files older than `3.2` were written before VAT, so restore treats every record in them as GST: `tax_regime` `gst`, `vat_amount` 0, an empty `tax_breakdown`, no reverse charge, rounding on, and client `country` `IN`. Files without custom fields restore with `custom_fields` `{}`.
 
-The export includes selected organization settings (with the tax regime, VAT number and country, inclusive pricing and rounding) plus, in restore order, field definitions, tax rates, clients, templates, design-asset records, quotations (without `user_id`, which points at `public.users`; with `public_token` and `deleted_at`, so links and Bin state survive), quotation items, invoices (with `quotation_id`), invoice items, e-way bills, Part-B updates, recurring profiles, credit notes, compliance tasks, compliance filings (without `user_id`, as tasks leave out their author), and audit logs. A file written before filings existed restores with none. Every record type that has `custom_fields` exports it. Restore drops a field definition whose object, key or type is not valid. It retains deleted/archived markers. It omits protected credentials, calendar connections and their event links, users, sessions, TOTP enrolments, memberships, business definitions, installation settings, Oban jobs/peers, notifications, email delivery history, and incoming webhook events. Uploaded logo and design-image bytes are not embedded; a path reference alone is not an asset backup. Restore drops `design_assets` rows whose path or kind is malformed. A restored row makes that business the owner of the path, which is the same trust a restore already gives `doc_logo_path`; paths are unguessable content hashes, so only someone who already has the file name can claim it this way.
+The export includes selected organization settings (with the tax regime, VAT number and country, inclusive pricing and rounding) plus, in restore order, field definitions, tax rates, clients, templates, design-asset records, quotations (without `user_id`, which points at `public.users`; with `public_token` and `deleted_at`, so links and Bin state survive), quotation items, invoices (with `quotation_id`), invoice items, e-way bills, Part-B updates, recurring profiles, credit notes, compliance tasks, compliance filings (without `user_id`, as tasks leave out their author), document counters, and audit logs. A file written before filings existed restores with none, and one written before document counters restores with none. Every record type that has `custom_fields` exports it. Restore drops a field definition whose object, key or type is not valid. It retains deleted/archived markers. It omits protected credentials, calendar connections and their event links, users, sessions, TOTP enrolments, memberships, business definitions, installation settings, Oban jobs/peers, notifications, email delivery history, and incoming webhook events. Uploaded logo and design-image bytes are not embedded; a path reference alone is not an asset backup. Restore drops `design_assets` rows whose path or kind is malformed. A restored row makes that business the owner of the path, which is the same trust a restore already gives `doc_logo_path`; paths are unguessable content hashes, so only someone who already has the file name can claim it this way.
 
 Export streams explicit field maps inside one transaction. Restore replaces the listed business tables in one transaction, inserts parents before children in batches, and resynchronizes primary-key sequences. A failure rolls back the transaction. Omitted credentials must be configured separately; the file is not a copy of the application's encryption-key environment.
 

@@ -156,7 +156,10 @@ defmodule QuantumBillingWeb.SettingsLive do
   # The specimen invoice is built from the organisation, so it moves with it.
   defp assign_organization(socket, organization) do
     socket
-    |> assign(:organization, Settings.with_installation_rules(organization))
+    |> assign(
+      :organization,
+      organization |> Settings.with_installation_rules() |> Settings.with_period_counters()
+    )
     |> assign(:sample, InvoiceDocument.sample(organization))
     # Inlined so it survives an expired session on /uploads; template previews keep the path.
     |> assign(:logo_src, InvoicePdfGenerator.inline_logo(organization.doc_logo_path))
@@ -1174,6 +1177,37 @@ defmodule QuantumBillingWeb.SettingsLive do
   # The settings as typed so far, for the live number preview.
   defp numbering(form), do: Ecto.Changeset.apply_changes(form.source)
 
+  # The number the series as typed would give a document dated today.
+  defp number_preview(form, series) do
+    organization = numbering(form)
+    date = QuantumBilling.Compliance.local_date(DateTime.utc_now(), organization.timezone)
+    QuantumBilling.Numbering.preview(series, organization, date)
+  end
+
+  # Shown only once some series uses a year, so a business that numbers
+  # straight through is not nagged.
+  defp year_less_series(form) do
+    organization = numbering(form)
+    series = QuantumBilling.Numbering.series()
+
+    prefixes =
+      Map.new(series, fn s ->
+        {field, _next} = QuantumBilling.Numbering.fields(s)
+        {s, Map.get(organization, field)}
+      end)
+
+    if Enum.any?(prefixes, fn {_s, prefix} -> QuantumBilling.Numbering.tokens?(prefix) end),
+      do:
+        [:invoice, :credit_note, :debit_note, :quotation]
+        |> Enum.reject(&QuantumBilling.Numbering.tokens?(prefixes[&1])),
+      else: []
+  end
+
+  defp series_label(:invoice), do: "Invoice"
+  defp series_label(:credit_note), do: "Credit note"
+  defp series_label(:debit_note), do: "Debit note"
+  defp series_label(:quotation), do: "Quotation"
+
   # Read-only: staff see it too. Each edit lives in the section that owns it.
   defp render_panel(%{section: :company} = assigns) do
     assigns =
@@ -1449,31 +1483,47 @@ defmodule QuantumBillingWeb.SettingsLive do
           <div>
             <dt class="text-xs text-base-content/50">Invoice</dt>
             <dd class="font-semibold tracking-tight break-all">
-              {Settings.next_invoice_number(numbering(@form))}
+              {number_preview(@form, :invoice)}
             </dd>
           </div>
           <div>
             <dt class="text-xs text-base-content/50">Credit note</dt>
             <dd class="font-semibold tracking-tight break-all">
-              {Settings.next_note_number(numbering(@form), "Credit")}
+              {number_preview(@form, :credit_note)}
             </dd>
           </div>
           <div>
             <dt class="text-xs text-base-content/50">Debit note</dt>
             <dd class="font-semibold tracking-tight break-all">
-              {Settings.next_note_number(numbering(@form), "Debit")}
+              {number_preview(@form, :debit_note)}
             </dd>
           </div>
           <div>
             <dt class="text-xs text-base-content/50">Quotation</dt>
             <dd class="font-semibold tracking-tight break-all">
-              {Settings.next_quotation_number(numbering(@form))}
+              {number_preview(@form, :quotation)}
             </dd>
           </div>
         </dl>
 
         <p class="mt-2 text-xs text-base-content/50">
           GST allows up to 16 characters: letters, numbers, - and /.
+        </p>
+        <p id="settings-number-tokens" class="mt-1 text-xs text-base-content/50">
+          To restart a series each financial year, put the year in its prefix:
+          <code class="font-mono">{"{FY}"}</code>
+          gives 25-26, <code class="font-mono">{"{FYYY}"}</code>
+          gives 2025-26, <code class="font-mono">{"{YY}"}</code>
+          the calendar year and <code class="font-mono">{"{MM}"}</code>
+          the month, all from the document's own date. <code class="font-mono">INV/{"{FY}"}/</code>
+          gives INV/25-26/0001, and each year starts again at 1. With a year in the prefix, Next Number is this period's.
+        </p>
+        <p
+          :for={series <- year_less_series(@form)}
+          id={"settings-number-no-reset-#{series}"}
+          class="mt-1 text-xs text-warning"
+        >
+          {series_label(series)} numbers never restart: the prefix has no year.
         </p>
       </div>
 
