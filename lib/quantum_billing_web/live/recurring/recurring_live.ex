@@ -197,7 +197,16 @@ defmodule QuantumBillingWeb.RecurringLive do
               <tr :for={p <- @profiles} id={"profile-#{p.id}"} class={table_row_class()}>
                 <td class="font-medium">{p.title}</td>
                 <td>{if p.client, do: p.client.name, else: "No Client"}</td>
-                <td><span class="badge badge-ghost text-xs">{p.frequency}</span></td>
+                <td>
+                  <span class="badge badge-ghost text-xs">{p.frequency}</span>
+                  <span
+                    :if={QuantumBilling.Recurring.RecurringProfile.month_end?(p)}
+                    id={"profile-#{p.id}-month-end"}
+                    class="ml-1 text-2xs text-base-content/55"
+                  >
+                    month end
+                  </span>
+                </td>
                 <td class="font-mono text-xs">{p.next_run_date}</td>
                 <td>
                   <span class={
@@ -321,6 +330,20 @@ defmodule QuantumBillingWeb.RecurringLive do
                   required
                 />
               </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <input type="hidden" name={@form[:month_end].name} value="false" />
+              <input
+                type="checkbox"
+                name={@form[:month_end].name}
+                value="true"
+                id="month_end_cb"
+                class="checkbox checkbox-primary checkbox-sm"
+              />
+              <label for="month_end_cb" class="text-xs font-medium cursor-pointer">
+                Bill on the last day of every month (28 Feb, 31 Mar, 30 Apr…)
+              </label>
             </div>
 
             <div class="flex items-center gap-2 pt-2">

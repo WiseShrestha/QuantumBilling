@@ -6,6 +6,12 @@ defmodule QuantumBilling.Recurring do
   one failure doesn't block the rest. Double billing is prevented by job
   uniqueness and by advancing `next_run_date` in the invoice transaction.
   Deleting moves a profile to the Bin, where it stops billing.
+
+  A profile keeps to its `anchor_day`, so one billed on the 31st returns to
+  the 31st after February. When the sweep has missed cycles (the server was
+  down), the next run bills each missed cycle, up to 12 at a time, dated
+  the day it is issued and naming the cycle it is for. Resuming a paused
+  profile skips the cycles that fell while it was paused.
   """
 
   import Ecto.Query, warn: false
@@ -17,6 +23,7 @@ defmodule QuantumBilling.Recurring do
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
+  alias QuantumBilling.Notifications
   alias QuantumBilling.Paging
   alias QuantumBilling.Recurring.RecurringProfile
   alias QuantumBilling.Repo
@@ -24,6 +31,9 @@ defmodule QuantumBilling.Recurring do
 
   @default_per_page 10
   @max_per_page 200
+
+  # Missed cycles billed in one run; any beyond wait for the next day's run.
+  @max_cycles_per_run 12
 
   @doc "Lists profiles, soonest first. Unbounded; the page uses `page/1`."
   def list_profiles do
@@ -116,16 +126,18 @@ defmodule QuantumBilling.Recurring do
   Updates a recurring profile. Pausing and resuming are logged as such; a
   save that changes nothing is not logged.
   """
-  def update_profile(%RecurringProfile{} = profile, attrs) do
+  def update_profile(%RecurringProfile{} = profile, attrs, today \\ Date.utc_today()) do
     changeset = RecurringProfile.changeset(profile, attrs)
+    asked = Audit.changes(changeset, summarize: [:items_json])
+    changeset = skip_paused_cycles(changeset, profile, today)
     changes = Audit.changes(changeset, summarize: [:items_json])
 
     action =
-      case changes do
-        %{"status" => %{"to" => "Paused"}} when map_size(changes) == 1 ->
+      case asked do
+        %{"status" => %{"to" => "Paused"}} when map_size(asked) == 1 ->
           :recurring_profile_paused
 
-        %{"status" => %{"to" => "Active"}} when map_size(changes) == 1 ->
+        %{"status" => %{"to" => "Active"}} when map_size(asked) == 1 ->
           :recurring_profile_resumed
 
         _other ->
@@ -137,6 +149,34 @@ defmodule QuantumBilling.Recurring do
     |> Audit.record(action, "RecurringProfile", fn updated ->
       if changes == %{}, do: :skip, else: [changes: changes] ++ audit_opts(updated)
     end)
+  end
+
+  # A paused profile bills nothing for the cycles that fell while it was
+  # paused: on resuming, its next run moves to the first cycle from today.
+  defp skip_paused_cycles(changeset, %RecurringProfile{status: "Paused"} = profile, today) do
+    next = Ecto.Changeset.get_field(changeset, :next_run_date)
+
+    if Ecto.Changeset.get_change(changeset, :status) == "Active" and is_struct(next, Date) and
+         Date.compare(next, today) == :lt do
+      frequency = Ecto.Changeset.get_field(changeset, :frequency)
+      anchor = Ecto.Changeset.get_field(changeset, :anchor_day) || profile.anchor_day
+
+      Ecto.Changeset.put_change(
+        changeset,
+        :next_run_date,
+        first_cycle_from(next, frequency, anchor, today)
+      )
+    else
+      changeset
+    end
+  end
+
+  defp skip_paused_cycles(changeset, _profile, _today), do: changeset
+
+  defp first_cycle_from(date, frequency, anchor, today) do
+    if Date.compare(date, today) == :lt,
+      do: first_cycle_from(advance_date(date, frequency, anchor), frequency, anchor, today),
+      else: date
   end
 
   @doc """
@@ -227,7 +267,12 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc """
-  Issues a profile's invoice and advances its schedule: `{:ok, inv}`, `{:skip, reason}` or `{:error, reason}`.
+  Issues a profile's invoices for every cycle due by `today` (at most
+  #{@max_cycles_per_run} in one run) and advances its schedule.
+
+  Returns `{:ok, invoice}` with the last invoice issued, `{:skip, reason}` or
+  `{:error, reason}`. If a later cycle fails, the cycles already billed stay
+  billed and the error is returned.
   """
   def process_profile(profile, today \\ Date.utc_today())
 
@@ -257,33 +302,90 @@ defmodule QuantumBilling.Recurring do
         {:skip, :client_deleted}
 
       true ->
-        bill(profile, today)
+        bill_due_cycles(profile, today, [])
+    end
+  end
+
+  defp bill_due_cycles(%RecurringProfile{} = profile, today, issued) do
+    due? = Date.compare(profile.next_run_date, today) != :gt
+
+    if due? and length(issued) < @max_cycles_per_run do
+      case bill(profile, today) do
+        {:ok, invoice, profile} ->
+          bill_due_cycles(profile, today, [invoice | issued])
+
+        # Another run billed this cycle first.
+        {:error, :already_billed} when issued == [] ->
+          {:skip, :already_billed}
+
+        {:error, :already_billed} ->
+          notify_catch_up(profile, issued)
+          {:ok, hd(issued)}
+
+        {:error, reason} ->
+          notify_catch_up(profile, issued)
+          {:error, reason}
+      end
+    else
+      notify_catch_up(profile, issued)
+      {:ok, hd(issued)}
     end
   end
 
   defp bill(%RecurringProfile{} = profile, today) do
     client = profile.client
+    cycle = profile.next_run_date
 
+    # The profile row is locked and must still be due for this cycle, so a
+    # second runner holding the same profile stops before issuing anything.
     Multi.new()
+    |> Multi.run(:due, fn repo, _changes ->
+      query =
+        from p in RecurringProfile,
+          where: p.id == ^profile.id and p.next_run_date == ^cycle,
+          lock: "FOR UPDATE"
+
+      if repo.exists?(query), do: {:ok, cycle}, else: {:error, :already_billed}
+    end)
     |> Multi.run(:invoice, fn _repo, _changes ->
       Invoices.create_invoice(invoice_attrs(profile, client, today))
     end)
     # Same transaction as the invoice, so a cycle is never billed twice.
-    |> Multi.update(:profile, fn _changes ->
-      RecurringProfile.changeset(profile, %{
-        next_run_date: advance_date(profile.next_run_date || today, profile.frequency)
-      })
+    |> Multi.run(:profile, fn repo, _changes ->
+      next = advance_date(cycle, profile.frequency, profile.anchor_day)
+
+      repo.update_all(from(p in RecurringProfile, where: p.id == ^profile.id),
+        set: [next_run_date: next, updated_at: DateTime.utc_now(:second)]
+      )
+
+      {:ok, %{profile | next_run_date: next}}
     end)
     |> Repo.transaction()
     |> case do
-      {:ok, %{invoice: invoice}} ->
+      {:ok, %{invoice: invoice, profile: advanced}} ->
         maybe_queue_email(profile, client, invoice)
-        {:ok, invoice}
+        {:ok, invoice, advanced}
 
       {:error, _step, reason, _changes} ->
         {:error, reason}
     end
   end
+
+  defp notify_catch_up(%RecurringProfile{} = profile, issued) when length(issued) > 1 do
+    numbers = issued |> Enum.reverse() |> Enum.map_join(", ", & &1.invoice_number)
+
+    Notifications.notify(%{
+      kind: "invoice",
+      title: "#{length(issued)} missed cycles billed for #{profile.title}",
+      body: "Recurring billing caught up on cycles it had missed: #{numbers}.",
+      path: "/recurring",
+      dedupe_key: "recurring_catch_up:#{profile.id}:#{hd(issued).id}"
+    })
+
+    :ok
+  end
+
+  defp notify_catch_up(_profile, _issued), do: :ok
 
   # Queued, not sent: a mail failure must not roll back the billing.
   defp maybe_queue_email(%RecurringProfile{auto_send_email: true}, client, invoice) do
@@ -314,7 +416,7 @@ defmodule QuantumBilling.Recurring do
       place_of_supply: client.billing_state,
       invoice_date: today,
       due_date: Date.add(today, client.payment_terms_days || 30),
-      remarks: "Generated automatically from recurring profile: #{profile.title}",
+      remarks: remarks(profile, today),
       items: items(profile),
       custom_fields: carried_fields(profile),
       custom_fields_system: true
@@ -366,17 +468,36 @@ defmodule QuantumBilling.Recurring do
     end
   end
 
-  @doc "The next billing date after `date`, stepping calendar months (31 Jan → 28 Feb → 31 Mar)."
-  def advance_date(%Date{} = date, "Monthly"), do: add_months(date, 1)
-  def advance_date(%Date{} = date, "Quarterly"), do: add_months(date, 3)
-  def advance_date(%Date{} = date, "Annually"), do: add_months(date, 12)
-  def advance_date(%Date{} = date, _unknown_frequency), do: add_months(date, 1)
+  # A cycle billed late says which cycle it is for; the invoice itself is
+  # dated the day it is issued.
+  defp remarks(%RecurringProfile{} = profile, today) do
+    base = "Generated automatically from recurring profile: #{profile.title}"
 
-  defp add_months(%Date{} = date, months) do
+    if Date.compare(profile.next_run_date, today) == :lt,
+      do: base <> " (billing cycle of #{Calendar.strftime(profile.next_run_date, "%d %b %Y")})",
+      else: base
+  end
+
+  @doc """
+  The next billing date after `date`, stepping calendar months and keeping to
+  `anchor_day` (the day of the month the profile bills on): with an anchor
+  of 31, 31 Jan → 28 Feb → 31 Mar. Without an anchor, `date`'s own day is used.
+  """
+  def advance_date(date, frequency, anchor_day \\ nil)
+
+  def advance_date(%Date{} = date, frequency, anchor_day) do
+    add_months(date, months(frequency), anchor_day || date.day)
+  end
+
+  defp months("Quarterly"), do: 3
+  defp months("Annually"), do: 12
+  defp months(_monthly_or_unknown), do: 1
+
+  defp add_months(%Date{} = date, months, anchor_day) do
     total = date.year * 12 + (date.month - 1) + months
     year = div(total, 12)
     month = rem(total, 12) + 1
-    day = min(date.day, Date.days_in_month(%Date{date | year: year, month: month, day: 1}))
+    day = min(anchor_day, Date.days_in_month(Date.new!(year, month, 1)))
 
     Date.new!(year, month, day)
   end

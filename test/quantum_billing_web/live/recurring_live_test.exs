@@ -172,6 +172,30 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
     assert html =~ "Quarterly"
   end
 
+  test "a profile can bill on the last day of every month", %{conn: conn} do
+    client = client("Northwind Traders")
+
+    {:ok, view, _html} = live(conn, ~p"/recurring")
+    render_click(view, "toggle_modal", %{})
+
+    view
+    |> form("#recurring-profile-form", %{
+      "recurring_profile" => %{
+        "title" => "Month-end retainer",
+        "client_id" => to_string(client.id),
+        "frequency" => "Monthly",
+        "next_run_date" => "2027-02-10",
+        "month_end" => "true"
+      }
+    })
+    |> render_submit()
+
+    assert [profile] = Recurring.list_profiles()
+    assert profile.next_run_date == ~D[2027-02-28]
+    assert profile.anchor_day == 31
+    assert has_element?(view, "#profile-#{profile.id}-month-end")
+  end
+
   test "requires authentication" do
     assert {:error, {:redirect, %{to: "/users/log-in"}}} = live(build_conn(), ~p"/recurring")
   end

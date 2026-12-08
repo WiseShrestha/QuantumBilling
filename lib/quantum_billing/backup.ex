@@ -124,7 +124,7 @@ defmodule QuantumBilling.Backup do
   @template_fields ~w(id name layout_xml accent is_default archived_at)a
 
   # deleted_at travels with the backup so binned records stay in the Bin.
-  @profile_fields ~w(id title frequency next_run_date status auto_send_email client_id
+  @profile_fields ~w(id title frequency next_run_date anchor_day status auto_send_email client_id
                      items_json deleted_at custom_fields)a
 
   @credit_note_fields ~w(id note_number note_type invoice_id client_id reason subtotal tax_total

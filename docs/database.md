@@ -496,6 +496,7 @@ Sources: [e-way bill schema](../lib/quantum_billing/e_way_bills/e_way_bill.ex), 
 | `title` | `varchar(255)` | Required |
 | `frequency` | `varchar(255)` | Required; `Monthly` |
 | `next_run_date` | `date` | Required |
+| `anchor_day` | `smallint` | Nullable; 1–31, the day of the month the profile bills on (31 for month-end) |
 | `status` | `varchar(255)` | Required; `Active` |
 | `auto_send_email` | `boolean` | Required; `true` |
 | `client_id` | `bigint` FK → same-schema `clients.id` | Nullable in SQL; delete sets `NULL` |
@@ -503,7 +504,7 @@ Sources: [e-way bill schema](../lib/quantum_billing/e_way_bills/e_way_bill.ex), 
 | `custom_fields` | `jsonb` | Required; `{}` |
 | `deleted_at` | timestamp | Nullable; Bin marker |
 
-The changeset requires `client_id` even though the database permits null after a client is physically deleted. Frequencies are Monthly/Quarterly/Annually and statuses Active/Paused in the application. The recurring sweep reads active, kept profiles by next-run date. Indexes cover `client_id`, `next_run_date`, `status`, `(status, next_run_date)`, and binned `deleted_at` rows. There is no separate recurring-item table or persisted foreign key from a generated invoice back to a profile. A generated invoice copies a profile's custom-field values into the active invoice fields with the same key and type.
+The changeset requires `client_id` even though the database permits null after a client is physically deleted. `anchor_day` is never cast: the changeset sets it from `next_run_date`, or to 31 when the form's virtual `month_end` flag is set, and the check constraint `recurring_profiles_anchor_day_valid` keeps it between 1 and 31. The tenant migration `20261208145116_add_anchor_day_to_recurring_profiles` filled it from each profile's `next_run_date`; a row with no anchor (from an older backup) keeps its date's own day. Billing advances `next_run_date` with an update conditional on the cycle being billed, in the invoice's transaction. Frequencies are Monthly/Quarterly/Annually and statuses Active/Paused in the application. The recurring sweep reads active, kept profiles by next-run date. Indexes cover `client_id`, `next_run_date`, `status`, `(status, next_run_date)`, and binned `deleted_at` rows. There is no separate recurring-item table or persisted foreign key from a generated invoice back to a profile. A generated invoice copies a profile's custom-field values into the active invoice fields with the same key and type.
 
 Source: [recurring-profile schema](../lib/quantum_billing/recurring/recurring_profile.ex), [recurring context](../lib/quantum_billing/recurring.ex).
 

@@ -19,6 +19,11 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     field :title, :string
     field :frequency, :string, default: "Monthly"
     field :next_run_date, :date
+    # Day of the month the schedule returns to after a shorter month (31 for
+    # month-end). Derived from `next_run_date` or `month_end`; never cast.
+    field :anchor_day, :integer
+    # Form flag: bill on the last day of every month.
+    field :month_end, :boolean, virtual: true, default: false
     field :status, :string, default: "Active"
     field :auto_send_email, :boolean, default: true
     field :items_json, :string
@@ -34,7 +39,8 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     timestamps(type: :utc_datetime)
   end
 
-  @castable ~w(title frequency next_run_date status auto_send_email client_id items_json)a
+  @castable ~w(title frequency next_run_date status auto_send_email client_id items_json
+                month_end)a
 
   def changeset(profile, attrs) do
     profile
@@ -42,8 +48,35 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     |> validate_required([:title, :frequency, :next_run_date, :client_id])
     |> validate_inclusion(:frequency, @frequencies)
     |> validate_inclusion(:status, @statuses)
+    |> put_anchor_day()
     |> CustomFields.cast("recurring_profile", attrs)
   end
+
+  # A chosen date sets the day the schedule keeps to; "last day of the month"
+  # moves the date to its month's end and keeps to the end of every month.
+  defp put_anchor_day(changeset) do
+    date = get_field(changeset, :next_run_date)
+
+    cond do
+      is_nil(date) ->
+        changeset
+
+      not changed?(changeset, :month_end) and not changed?(changeset, :next_run_date) ->
+        changeset
+
+      get_field(changeset, :month_end) == true ->
+        changeset
+        |> put_change(:next_run_date, Date.end_of_month(date))
+        |> put_change(:anchor_day, 31)
+
+      true ->
+        put_change(changeset, :anchor_day, date.day)
+    end
+  end
+
+  @doc "Whether the profile bills on the last day of every month."
+  def month_end?(%__MODULE__{anchor_day: 31}), do: true
+  def month_end?(%__MODULE__{}), do: false
 
   @doc "Narrows `query` to profiles that are not in the Bin."
   def kept(query \\ __MODULE__) do
