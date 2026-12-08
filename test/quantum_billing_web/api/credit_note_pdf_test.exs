@@ -64,6 +64,14 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
 
     assert CreditNotes.get_listed_credit_note(note.id) == note
     assert Repo.reload!(invoice) == note.invoice
+
+    invoice
+    |> Ecto.Changeset.change(reverse_charge: true, cgst_amount: 0, sgst_amount: 0)
+    |> Repo.update!()
+
+    after_edit = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+    assert after_edit =~ ~r{CGST</th>\s*<td>₹0\.38</td>}
+    refute after_edit =~ "Tax payable on reverse charge basis"
   end
 
   test "formats a debit note with its invoice reference and all three currency places" do
@@ -113,6 +121,7 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
 
     assert note.tax_total == 0
     assert note.rc_tax_amount == 1_800
+    invoice |> Ecto.Changeset.change(reverse_charge: false, rc_igst_amount: 0) |> Repo.update!()
 
     html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
     assert html =~ "GST payable by recipient"

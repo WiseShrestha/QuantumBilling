@@ -147,7 +147,7 @@ defmodule QuantumBilling.Backup do
                             rc_tax_amount)a
 
   @credit_note_fields ~w(id note_number note_type invoice_id client_id reason subtotal tax_total
-                         grand_total status custom_fields tax_regime tax_breakdown note_date rc_tax_amount)a
+                         grand_total status custom_fields tax_regime tax_breakdown note_date rc_tax_amount tax_snapshot)a
 
   @tax_rate_fields ~w(id name category rate_bp exemption_reason is_default position archived_at
                       inserted_at)a

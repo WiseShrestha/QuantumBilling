@@ -392,7 +392,7 @@ Credit and debit notes each run their own consecutive series, as Rule 53 of the 
 
 The note date is the day the note is raised in the business's timezone (IST for an Indian business), so a note raised at 00:30 IST on the 1st is dated the 1st. The GSTR-1 export reports notes by this date, as `nt_dt`, and in this date's month.
 
-API clients can download a PDF for either note type, including notes created through the API. It includes supplier and recipient billing details, the original invoice reference, note reason, and GST, VAT or reverse-charge details. The recipient's billing address requires `clients:read`. See the [API guide](api.md).
+API clients can download a PDF for either note type, including notes created through the API. It includes supplier and recipient billing details, the original invoice reference, note reason, and GST, VAT or reverse-charge details. New notes keep a tax snapshot. Older GST notes without a saved split show the stored GST total, or the separately stored reverse-charge amount when present. The recipient's billing address requires `clients:read`. See the [API guide](api.md).
 
 A note on a VAT invoice keeps that invoice's regime, and its VAT is split across the invoice's rates in the same proportions.
 

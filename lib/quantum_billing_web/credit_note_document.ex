@@ -13,6 +13,7 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
     invoice = note.invoice || %Invoice{}
     organization = Settings.get_organization()
     vat? = note.tax_regime == "vat"
+    reverse_charge? = reverse_charge?(note)
 
     assigns = %{
       note: note,
@@ -29,8 +30,9 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
         tax_number: if(vat?, do: invoice.client_tax_number, else: invoice.client_gstin)
       },
       tax_label: if(vat?, do: "VAT No. / TRN", else: "GSTIN"),
-      taxes: tax_lines(note, invoice),
-      reverse_charge_legend: Tax.reverse_charge_legend(note.invoice)
+      taxes: tax_lines(note, reverse_charge?),
+      reverse_charge_legend:
+        Tax.reverse_charge_legend(%{tax_regime: note.tax_regime, reverse_charge: reverse_charge?})
     }
 
     assigns |> document() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
@@ -44,24 +46,33 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
   defp present(value) when value in [nil, ""], do: nil
   defp present(value), do: value
 
-  defp tax_lines(note, %Invoice{reverse_charge: true}) do
+  defp reverse_charge?(%CreditNote{tax_snapshot: %{"reverse_charge" => reverse_charge?}}),
+    do: reverse_charge?
+
+  # Older GST notes only record a separately payable amount. Its presence is
+  # evidence of reverse charge; the current invoice cannot certify old values.
+  defp reverse_charge?(%CreditNote{rc_tax_amount: amount}), do: is_integer(amount) and amount > 0
+
+  defp tax_lines(note, true) do
     if note.tax_regime == "vat", do: [], else: [{"GST payable by recipient", note.rc_tax_amount}]
   end
 
-  defp tax_lines(%CreditNote{tax_regime: "vat"} = note, _invoice) do
+  defp tax_lines(%CreditNote{tax_regime: "vat"} = note, false) do
     case note.tax_breakdown do
       [_ | _] = rows -> Enum.map(rows, &{"VAT " <> Tax.breakdown_label(&1), &1["tax"]})
       _no_breakdown -> [{"VAT", note.tax_total}]
     end
   end
 
-  defp tax_lines(note, invoice) do
+  defp tax_lines(note, false) do
+    snapshot = note.tax_snapshot || %{}
+
     heads =
       [
-        {"CGST", invoice.cgst_amount},
-        {"SGST", invoice.sgst_amount},
-        {"IGST", invoice.igst_amount},
-        {"Cess", invoice.cess_amount}
+        {"CGST", snapshot["cgst"]},
+        {"SGST", snapshot["sgst"]},
+        {"IGST", snapshot["igst"]},
+        {"Cess", snapshot["cess"]}
       ]
       |> Enum.filter(fn {_label, amount} -> is_integer(amount) and amount > 0 end)
 

@@ -447,6 +447,7 @@ The same columns as [`invoice_items`](#invoice_items), with `quotation_id` (`big
 | `reason` | `varchar(255)` | Nullable |
 | `subtotal`, `tax_total`, `grand_total` | `bigint` minor units | Nullable in SQL; `0` |
 | `rc_tax_amount` | `bigint` minor units | Required; `0`. On a note against a GST reverse-charge invoice: its share of the recipient's tax, by taxable value. `tax_total` must then be 0 |
+| `tax_snapshot` | `jsonb` | Nullable. New notes record their reverse-charge treatment and the invoice tax-head amounts used to allocate GST for display. |
 | `status` | `varchar(255)` | Nullable in SQL; `Issued` |
 | `tax_regime` | `varchar(255)` | Required; `gst`. Taken from the original invoice |
 | `tax_breakdown` | `jsonb` | Required; `[]`. VAT only, as on `invoices` |
