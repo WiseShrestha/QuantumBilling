@@ -40,7 +40,7 @@ defmodule QuantumBilling.RecurringBillingTest do
           %{
             title: "Monthly Retainer",
             frequency: "Monthly",
-            next_run_date: Date.utc_today(),
+            next_run_date: QuantumBilling.Compliance.local_date(),
             client_id: client.id,
             auto_send_email: false
           },
@@ -81,7 +81,7 @@ defmodule QuantumBilling.RecurringBillingTest do
     test "issues the invoice and moves the schedule in one step" do
       client = client_fixture()
       profile = profile_fixture(client)
-      today = Date.utc_today()
+      today = QuantumBilling.Compliance.local_date()
 
       assert {:ok, invoice} = Recurring.process_profile(profile, today)
 
@@ -122,7 +122,11 @@ defmodule QuantumBilling.RecurringBillingTest do
 
     test "skips a profile whose schedule has already moved on" do
       client = client_fixture()
-      profile = profile_fixture(client, %{next_run_date: Date.add(Date.utc_today(), 5)})
+
+      profile =
+        profile_fixture(client, %{
+          next_run_date: Date.add(QuantumBilling.Compliance.local_date(), 5)
+        })
 
       assert {:skip, :not_due} = Recurring.process_profile(profile)
     end
@@ -262,7 +266,7 @@ defmodule QuantumBilling.RecurringBillingTest do
 
       profile_fixture(client, %{
         title: "Not due yet",
-        next_run_date: Date.add(Date.utc_today(), 7)
+        next_run_date: Date.add(QuantumBilling.Compliance.local_date(), 7)
       })
 
       profile_fixture(client, %{title: "Paused", status: "Paused"})

@@ -98,6 +98,20 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert [%{days_until: -1}] = Compliance.upcoming([Compliance.task_row(task, @today)])
   end
 
+  test "recurring billing and the default GST period use the local date" do
+    client = Repo.insert!(%QuantumBilling.Clients.Client{name: "Example Buyer"})
+
+    {:ok, profile} =
+      QuantumBilling.Recurring.create_profile(%{
+        title: "Local day billing",
+        client_id: client.id,
+        next_run_date: @today
+      })
+
+    assert Enum.any?(QuantumBilling.Recurring.due_profiles(), &(&1.id == profile.id))
+    assert QuantumBilling.Compliance.GSTNExporter.default_period() == "112026"
+  end
+
   test "a new recurring profile starts on the local day", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/recurring")
     render_click(view, "toggle_modal")
