@@ -20,7 +20,6 @@ defmodule QuantumBilling.Recurring do
 
   alias Ecto.Multi
   alias QuantumBilling.Audit
-  alias QuantumBilling.Compliance
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
@@ -127,7 +126,11 @@ defmodule QuantumBilling.Recurring do
   Updates a recurring profile. Pausing and resuming are logged as such; a
   save that changes nothing is not logged.
   """
-  def update_profile(%RecurringProfile{} = profile, attrs, today \\ Compliance.local_date()) do
+  def update_profile(
+        %RecurringProfile{} = profile,
+        attrs,
+        today \\ QuantumBilling.Compliance.local_date()
+      ) do
     changeset = RecurringProfile.changeset(profile, attrs)
     asked = Audit.changes(changeset, summarize: [:items_json])
     changeset = skip_paused_cycles(changeset, profile, today)
