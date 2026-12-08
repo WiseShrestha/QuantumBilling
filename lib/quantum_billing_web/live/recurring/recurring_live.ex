@@ -151,11 +151,11 @@ defmodule QuantumBillingWeb.RecurringLive do
 
   def handle_event("run_now", _params, socket) do
     results = Recurring.process_due_profiles()
-    count = length(results)
+    count = Enum.count(results, &match?({:ok, _}, &1))
 
     {:noreply,
      socket
-     |> put_flash(:info, "Processed #{count} due recurring invoice(s)!")
+     |> put_flash(:info, "Processed #{count} recurring billing profile(s).")
      |> load_profiles()}
   end
 
@@ -439,6 +439,12 @@ defmodule QuantumBillingWeb.RecurringLive do
                 />
               </div>
             </div>
+
+            <.input
+              field={@form[:month_end]}
+              type="checkbox"
+              label="Bill on the last day of the month"
+            />
 
             <div class="flex items-center gap-2 pt-2">
               <input
