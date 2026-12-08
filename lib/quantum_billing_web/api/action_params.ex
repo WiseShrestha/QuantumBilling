@@ -9,10 +9,12 @@ defmodule QuantumBillingWeb.API.ActionParams do
 
   @doc "`%{\"reference\" => text, \"amount\" => paise}`."
   def payment(%{} = body) do
-    with :ok <- only(body, ~w(reference amount)),
+    with :ok <- only(body, ~w(reference amount method paid_on)),
          {:ok, reference} <- text(body, "reference", 100),
-         {:ok, amount} <- paise(body, "amount", required: true) do
-      {:ok, reference, amount}
+         {:ok, amount} <- paise(body, "amount", required: true),
+         {:ok, method} <- payment_method(body["method"]),
+         {:ok, paid_on} <- paid_on(body["paid_on"]) do
+      {:ok, reference, amount, [method: method, paid_on: paid_on]}
     end
   end
 
@@ -116,6 +118,26 @@ defmodule QuantumBillingWeb.API.ActionParams do
       _other -> {:error, %{field => ["must be a whole number of minor units, 0 or more"]}}
     end
   end
+
+  # Razorpay payments record themselves from the webhook.
+  @payment_methods ~w(bank_transfer upi cash cheque tds other)
+
+  defp payment_method(nil), do: {:ok, nil}
+  defp payment_method(method) when method in @payment_methods, do: {:ok, method}
+
+  defp payment_method(_other),
+    do: {:error, %{"method" => ["must be one of: #{Enum.join(@payment_methods, ", ")}"]}}
+
+  defp paid_on(nil), do: {:ok, nil}
+
+  defp paid_on(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> {:ok, date}
+      {:error, _reason} -> {:error, %{"paid_on" => ["must be a date, YYYY-MM-DD"]}}
+    end
+  end
+
+  defp paid_on(_other), do: {:error, %{"paid_on" => ["must be a date, YYYY-MM-DD"]}}
 
   defp note_type("credit"), do: {:ok, "Credit"}
   defp note_type("debit"), do: {:ok, "Debit"}

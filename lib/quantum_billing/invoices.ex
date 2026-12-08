@@ -128,11 +128,22 @@ defmodule QuantumBilling.Invoices do
     |> Repo.one()
   end
 
-  # Notes need a client, so an invoice without one is owed in full.
+  # Notes need a client, so an invoice without one owes its total less its payments.
   defp unbilled_outstanding do
     Invoice.kept()
     |> where([i], is_nil(i.client_id) and i.status not in ["Paid", "Credited", "Cancelled"])
-    |> select([i], type(coalesce(sum(i.grand_total), 0), :integer))
+    |> select(
+      [i],
+      type(
+        coalesce(
+          sum(
+            fragment("GREATEST(COALESCE(?, 0) - COALESCE(?, 0), 0)", i.grand_total, i.amount_paid)
+          ),
+          0
+        ),
+        :integer
+      )
+    )
     |> Repo.one()
   end
 
@@ -158,9 +169,10 @@ defmodule QuantumBilling.Invoices do
           coalesce(
             sum(
               fragment(
-                "CASE WHEN ? IN ('Paid', 'Credited', 'Cancelled') THEN 0 ELSE COALESCE(?, 0) END",
+                "CASE WHEN ? IN ('Paid', 'Credited', 'Cancelled') THEN 0 ELSE GREATEST(COALESCE(?, 0) - COALESCE(?, 0), 0) END",
                 i.status,
-                i.grand_total
+                i.grand_total,
+                i.amount_paid
               )
             ),
             0
@@ -179,19 +191,30 @@ defmodule QuantumBilling.Invoices do
   @doc """
   What each client still owes, as a query of `%{client_id:, outstanding:}`.
 
-  Their unpaid invoices, less their credit notes and plus their debit notes,
-  never below zero. Notes on paid invoices count too: crediting a paid invoice
-  leaves the client credit to set against what else they owe. A credited
-  invoice's total and its notes cancel out. Cancelled notes, and anything on a
-  cancelled or binned invoice, do not count.
+  Each invoice's total less the payments received against it, less their
+  credit notes and plus their debit notes, never below zero. An invoice paid
+  over its total (a customer who bore the gateway fee) adds nothing rather
+  than credit. Notes on paid invoices count too: crediting a paid invoice
+  leaves the client credit to set against what else they owe, and a credit
+  note that payments then made up for nets out. A credited invoice's total
+  and its notes cancel out. Cancelled notes, and anything on a cancelled or
+  binned invoice, do not count.
 
   Pass `client_ids` to limit the query to those clients.
   """
   def outstanding_by_client(client_ids \\ nil) do
     invoices =
       from i in Invoice.kept(),
-        where: not is_nil(i.client_id) and i.status not in ["Paid", "Cancelled"],
-        select: %{client_id: i.client_id, amount: i.grand_total}
+        where: not is_nil(i.client_id) and i.status != "Cancelled",
+        select: %{
+          client_id: i.client_id,
+          amount:
+            fragment(
+              "GREATEST(COALESCE(?, 0) - COALESCE(?, 0), 0)",
+              i.grand_total,
+              i.amount_paid
+            )
+        }
 
     notes =
       from n in CreditNote,
@@ -785,9 +808,13 @@ defmodule QuantumBilling.Invoices do
     end
   end
 
-  # A credited invoice is still a supply to register, but stays "Credited":
-  # status also says whether anything is owed.
-  defp einvoice_status(%Invoice{status: "Credited"}, _stamp), do: "Credited"
+  # A credited or partly paid invoice is still a supply to register, but
+  # keeps its status: status also says whether anything is owed. The IRN is
+  # kept on its own column.
+  defp einvoice_status(%Invoice{status: status}, _stamp)
+       when status in ["Credited", "Partially Paid"],
+       do: status
+
   defp einvoice_status(_invoice, stamp), do: stamp
 
   # Status is not a form field, so it is set directly.
@@ -827,6 +854,9 @@ defmodule QuantumBilling.Invoices do
       invoice.status == "Paid" ->
         {:error, :paid}
 
+      (invoice.amount_paid || 0) > 0 ->
+        {:error, :has_payments}
+
       invoice.status == "Credited" ->
         {:error, :credited}
 
@@ -861,10 +891,17 @@ defmodule QuantumBilling.Invoices do
   # lands at the same moment cannot be overwritten by the cancel, or the reverse.
   defp mark_cancelled(%Invoice{id: id} = invoice) do
     Repo.transaction(fn ->
-      case Repo.one(from(i in Invoice, where: i.id == ^id, lock: "FOR UPDATE", select: i.status)) do
-        "Paid" -> Repo.rollback(:paid)
-        "Credited" -> Repo.rollback(:credited)
-        "Cancelled" -> Repo.rollback(:already_cancelled)
+      case Repo.one(
+             from(i in Invoice,
+               where: i.id == ^id,
+               lock: "FOR UPDATE",
+               select: {i.status, i.amount_paid}
+             )
+           ) do
+        {"Paid", _paid} -> Repo.rollback(:paid)
+        {_status, paid} when is_integer(paid) and paid > 0 -> Repo.rollback(:has_payments)
+        {"Credited", _paid} -> Repo.rollback(:credited)
+        {"Cancelled", _paid} -> Repo.rollback(:already_cancelled)
         _open -> cancel_and_queue_link(invoice)
       end
     end)

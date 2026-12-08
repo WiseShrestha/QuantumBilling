@@ -17,11 +17,16 @@ defmodule QuantumBilling.Payments.RazorpayClient do
 
   @doc """
   Creates a payment link for an invoice: `{:ok, %{link_id:, short_url:}}` or `{:error, message}`.
+
+  `amount`, in minor units, is what the link asks for: the balance due,
+  or by default the grand total.
   """
-  def create_payment_link(%Invoice{} = invoice) do
+  def create_payment_link(%Invoice{} = invoice, amount \\ nil) do
+    amount = amount || invoice.grand_total || 0
+
     case credentials() do
       {key_id, key_secret} when is_binary(key_id) and is_binary(key_secret) ->
-        request(invoice, key_id, key_secret)
+        request(invoice, amount, key_id, key_secret)
 
       _missing ->
         if sandbox?() do
@@ -33,9 +38,9 @@ defmodule QuantumBilling.Payments.RazorpayClient do
     end
   end
 
-  defp request(%Invoice{} = invoice, key_id, key_secret) do
+  defp request(%Invoice{} = invoice, amount, key_id, key_secret) do
     case Req.post(@endpoint,
-           json: payload(invoice),
+           json: payload(invoice, amount),
            auth: {:basic, "#{key_id}:#{key_secret}"},
            receive_timeout: @receive_timeout,
            retry: false
@@ -111,13 +116,13 @@ defmodule QuantumBilling.Payments.RazorpayClient do
 
   defp error_description(_body), do: nil
 
-  defp payload(%Invoice{} = invoice) do
+  defp payload(%Invoice{} = invoice, amount) do
     %{
       # Razorpay counts in paise, as the invoice does.
-      "amount" => invoice.grand_total || 0,
+      "amount" => amount,
       "currency" => invoice.currency || "INR",
       "accept_partial" => false,
-      "reference_id" => invoice.invoice_number,
+      "reference_id" => reference_id(invoice, amount),
       "description" =>
         "Payment for #{invoice.invoice_type || "Tax Invoice"} #{invoice.invoice_number}",
       "customer" => customer(invoice),
@@ -126,6 +131,17 @@ defmodule QuantumBilling.Payments.RazorpayClient do
       "notes" => %{"invoice_number" => invoice.invoice_number}
     }
   end
+
+  # Razorpay wants each link's reference id unique, so a later link for a
+  # balance names the amount too. Webhooks find the invoice by the notes.
+  defp reference_id(
+         %Invoice{invoice_number: number, grand_total: amount, amount_paid: paid},
+         amount
+       )
+       when paid in [nil, 0],
+       do: number
+
+  defp reference_id(%Invoice{invoice_number: number}, amount), do: "#{number}/#{amount}"
 
   # Razorpay rejects placeholder contact details.
   defp customer(%Invoice{} = invoice) do

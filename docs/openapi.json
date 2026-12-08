@@ -255,6 +255,14 @@
               "grand_total": {
                 "type": "integer",
                 "description": "grand_total (minor units; 10^currency_exponent = one unit)"
+              },
+              "amount_paid": {
+                "type": "integer",
+                "description": "The sum of the payments received (minor units; 10^currency_exponent = one unit)"
+              },
+              "balance_due": {
+                "type": "integer",
+                "description": "What is still owed: grand_total plus debit notes, less credit notes and payments, never below 0 (minor units)"
               }
             },
             "additionalProperties": false
@@ -309,6 +317,59 @@
           "payment_url": {
             "type": "string",
             "description": "Only for keys with invoices:payment_links"
+          },
+          "payments": {
+            "type": "array",
+            "description": "Payments received, oldest first. Only on a single invoice, not in a list.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "amount": {
+                  "type": "integer",
+                  "description": "Minor units of the invoice's currency"
+                },
+                "currency": {
+                  "type": "string"
+                },
+                "paid_on": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "method": {
+                  "type": "string",
+                  "enum": [
+                    "bank_transfer",
+                    "upi",
+                    "cash",
+                    "cheque",
+                    "tds",
+                    "razorpay",
+                    "other"
+                  ],
+                  "description": "`tds` is tax the client withheld at source"
+                },
+                "reference": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "razorpay_payment_id": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "note": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "additionalProperties": false
+            }
           },
           "items": {
             "type": "array",
@@ -896,7 +957,24 @@
           },
           "amount": {
             "type": "integer",
-            "description": "Must cover the grand total (minor units; 10^currency_exponent = one unit)"
+            "description": "Part or all of the balance due, up to 5% over it (minor units; 10^currency_exponent = one unit)"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "bank_transfer",
+              "upi",
+              "cash",
+              "cheque",
+              "tds",
+              "other"
+            ],
+            "description": "Default bank_transfer. `tds` records tax the client withheld at source"
+          },
+          "paid_on": {
+            "type": "string",
+            "format": "date",
+            "description": "When it was received. Default today, where the business is"
           }
         },
         "additionalProperties": false,
@@ -1691,10 +1769,10 @@
     },
     "/invoices/{id}/payments": {
       "post": {
-        "summary": "Record a payment received outside the gateway",
+        "summary": "Record a payment, full or part, received outside the gateway",
         "responses": {
           "200": {
-            "description": "Paid",
+            "description": "Recorded: the invoice is Partially Paid, or Paid once nothing is owed",
             "content": {
               "application/json": {
                 "schema": {

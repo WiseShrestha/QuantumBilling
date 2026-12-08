@@ -281,7 +281,7 @@ The README and the [docs index](docs/README.md) state the release version. `Docs
 
 - **Demo portal results.** IRNs and e-way bills generated without a configured portal are demonstration data and are not filed. Settings → Integrations shows each portal's mode.
 - **Bundled reference data.** The HSN data and compliance dates ship with the app, need independent upkeep, and do not prove that a return was filed.
-- **No accounting ledgers.** There is no general ledger, purchase ITC, inventory or bank reconciliation, and no partial-payment ledger.
+- **No accounting ledgers.** There is no general ledger, purchase ITC, inventory or bank reconciliation. Invoices do keep a payment ledger, so they can be paid in parts.
 - **Limited VAT.** VAT covers invoicing, rates, credit notes and reports. It has no VAT return filing, no e-invoicing, and no currency conversion.
 
 The [Business guide](docs/Business.md#18-current-implementation-limits) lists every limit.

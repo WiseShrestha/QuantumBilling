@@ -1,7 +1,7 @@
 defmodule QuantumBillingWeb.InvoiceShowLive do
   @moduledoc """
   A saved invoice shown as its document, with actions: IRN generation, PDF,
-  email and e-invoice details.
+  email and e-invoice details, and the payments received against it.
   """
   use QuantumBillingWeb, :live_view
 
@@ -19,6 +19,8 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
   alias QuantumBilling.Invoices.Invoice
+  alias QuantumBilling.Payments
+  alias QuantumBilling.Payments.InvoicePayment
   alias QuantumBilling.Payments.QRCode
   alias QuantumBilling.Quotations
   alias QuantumBilling.Settings
@@ -67,7 +69,9 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
          |> assign(:show_qr_modal, false)
          |> assign(:cn_creditable, 0)
          |> assign(:cn_definitions, CustomFields.active_definitions("credit_note"))
-         |> assign_cn_form(CreditNote.changeset(%CreditNote{}, %{}))}
+         |> assign_cn_form(CreditNote.changeset(%CreditNote{}, %{}))
+         |> assign(:show_payment_form, false)
+         |> assign_payments()}
     end
   end
 
@@ -231,6 +235,73 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
     end
   end
 
+  def handle_event("toggle_payment_form", _params, socket) do
+    show? = !socket.assigns.show_payment_form
+
+    {:noreply,
+     socket
+     |> assign(:show_payment_form, show?)
+     |> assign_payment_form(Payments.change_payment(socket.assigns.invoice))}
+  end
+
+  def handle_event("validate_payment", %{"invoice_payment" => params}, socket) do
+    changeset =
+      socket.assigns.invoice
+      |> Payments.change_payment(params)
+      |> Map.put(:action, :validate)
+
+    {:noreply, assign_payment_form(socket, changeset)}
+  end
+
+  def handle_event("record_payment", %{"invoice_payment" => params}, socket) do
+    audit = [user_id: socket.assigns.current_scope.user.id]
+
+    case Payments.add_payment(socket.assigns.invoice, params, audit) do
+      {:ok, updated} ->
+        message =
+          if updated.status == "Paid",
+            do: "Payment recorded. #{updated.invoice_number} is paid in full.",
+            else: "Payment recorded. The balance due is now shown below."
+
+        {:noreply,
+         socket
+         |> put_flash(:info, message)
+         |> assign(:show_payment_form, false)
+         |> refresh_invoice()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign_payment_form(socket, Map.put(changeset, :action, :insert))}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> put_flash(:error, payment_error(reason))
+         |> assign(:show_payment_form, false)
+         |> refresh_invoice()}
+    end
+  end
+
+  def handle_event("delete_payment", %{"id" => id}, socket) do
+    invoice_id = socket.assigns.invoice.id
+    audit = [user_id: socket.assigns.current_scope.user.id]
+
+    with {payment_id, ""} <- Integer.parse(id),
+         %InvoicePayment{invoice_id: ^invoice_id} = payment <-
+           Enum.find(Payments.list_payments(socket.assigns.invoice), &(&1.id == payment_id)),
+         {:ok, _updated} <- Payments.delete_payment(payment, audit) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Payment removed. The balance due has been worked out again.")
+       |> refresh_invoice()}
+    else
+      _gone ->
+        {:noreply,
+         socket
+         |> put_flash(:error, "That payment no longer exists.")
+         |> refresh_invoice()}
+    end
+  end
+
   def handle_event("toggle_qr_modal", _params, socket) do
     {:noreply, assign(socket, :show_qr_modal, !socket.assigns.show_qr_modal)}
   end
@@ -271,8 +342,32 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
         |> assign(:accent, accent)
         |> assign(:logo, logo)
         |> assign(:extras, extras)
+        |> assign_payments()
     end
   end
+
+  defp assign_payments(socket) do
+    invoice = socket.assigns.invoice
+    payments = Payments.list_payments(invoice)
+
+    socket
+    |> assign(:balance_due, Payments.balance_due(invoice))
+    |> assign(:payment_count, length(payments))
+    |> stream(:payments, payments, reset: true)
+    |> assign_payment_form(Payments.change_payment(invoice))
+  end
+
+  defp assign_payment_form(socket, changeset),
+    do: assign(socket, :payment_form, to_form(changeset))
+
+  defp payment_error(:already_paid), do: "Nothing is owed on this invoice."
+  defp payment_error(:cancelled), do: "A cancelled invoice cannot be paid."
+  defp payment_error(:credited), do: "Credit notes already cover this invoice; nothing is owed."
+  defp payment_error(reason), do: "Could not record the payment: #{ErrorMessages.text(reason)}"
+
+  # Whether a payment can still be taken by hand.
+  defp payable?(invoice, balance_due),
+    do: Payments.open_for_payment?(invoice) and balance_due > 0
 
   # Images are inlined, as on the PDF: an `/uploads` request after a session timeout would break.
   defp inline_images(invoice, doc, logo) do
@@ -464,6 +559,170 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             </p>
           </div>
         </div>
+
+        <%!-- What has been paid, what is still owed, and the record-payment form. --%>
+        <.card
+          :if={@invoice.status != "Cancelled"}
+          id="invoice-payments-panel"
+          padding="p-4"
+          class="space-y-4"
+        >
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 class="text-sm font-semibold tracking-tight">Payments</h2>
+              <p class="text-xs text-base-content/55">
+                Advances, instalments and tax withheld at source count toward the total.
+              </p>
+            </div>
+
+            <button
+              :if={payable?(@invoice, @balance_due)}
+              id="record-payment-toggle"
+              type="button"
+              phx-click="toggle_payment_form"
+              class={secondary_button_class()}
+            >
+              <.icon
+                name={if(@show_payment_form, do: "hero-x-mark", else: "hero-plus")}
+                class="size-4"
+              />
+              {if @show_payment_form, do: "Close", else: "Record payment"}
+            </button>
+          </div>
+
+          <dl class="grid grid-cols-3 gap-2">
+            <div class="rounded-field bg-base-200/60 px-3 py-2">
+              <dt class={micro_label_class()}>Total</dt>
+              <dd id="invoice-payments-total" class="text-sm font-semibold tabular-nums">
+                {money(@invoice.grand_total, @invoice.currency, decimals: 2, space: true)}
+              </dd>
+            </div>
+            <div class="rounded-field bg-base-200/60 px-3 py-2">
+              <dt class={micro_label_class()}>Paid</dt>
+              <dd
+                id="invoice-amount-paid"
+                class="text-sm font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
+              >
+                {money(@invoice.amount_paid || 0, @invoice.currency, decimals: 2, space: true)}
+              </dd>
+            </div>
+            <div class={[
+              "rounded-field px-3 py-2 transition-colors",
+              if(@balance_due > 0, do: "bg-amber-500/10", else: "bg-emerald-500/10")
+            ]}>
+              <dt class={micro_label_class()}>Balance due</dt>
+              <dd id="invoice-balance-due" class="text-sm font-semibold tabular-nums">
+                {money(@balance_due, @invoice.currency, decimals: 2, space: true)}
+              </dd>
+            </div>
+          </dl>
+
+          <.form
+            :if={@show_payment_form and payable?(@invoice, @balance_due)}
+            for={@payment_form}
+            id="record-payment-form"
+            phx-change="validate_payment"
+            phx-submit="record_payment"
+            class="grid grid-cols-1 gap-3 rounded-field border border-base-300 p-3 sm:grid-cols-2"
+          >
+            <.field
+              field={@payment_form[:amount]}
+              type="money"
+              currency={@invoice.currency}
+              label="Amount"
+              required
+              hint={"Up to the #{money(@balance_due, @invoice.currency, decimals: 2, space: true)} due"}
+            />
+            <.field field={@payment_form[:paid_on]} type="date" label="Received on" required />
+            <.field
+              field={@payment_form[:method]}
+              type="select"
+              label="Method"
+              options={InvoicePayment.manual_methods()}
+              hint="TDS: the tax the client withheld, shown on their Form 16A"
+            />
+            <.field
+              field={@payment_form[:reference]}
+              label="Reference"
+              placeholder="UTR, cheque or certificate number"
+              maxlength="100"
+            />
+            <div class="sm:col-span-2">
+              <.field field={@payment_form[:note]} label="Note" maxlength="500" />
+            </div>
+            <div class="flex justify-end gap-2 sm:col-span-2">
+              <button
+                type="button"
+                phx-click="toggle_payment_form"
+                class={secondary_button_class()}
+              >
+                Cancel
+              </button>
+              <button
+                id="record-payment-submit"
+                type="submit"
+                phx-disable-with="Recording…"
+                class={action_button_class()}
+              >
+                <.icon name="hero-banknotes" class="size-4" /> Record payment
+              </button>
+            </div>
+          </.form>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left">
+              <thead :if={@payment_count > 0}>
+                <tr class={table_head_class()}>
+                  <th class="px-2">Received</th>
+                  <th class="px-2">Method</th>
+                  <th class="px-2">Reference</th>
+                  <th class="px-2 text-right">Amount</th>
+                  <th class="px-2"><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="invoice-payments" phx-update="stream">
+                <tr id="invoice-payments-empty" class="hidden only:table-row">
+                  <td colspan="5" class="px-2 py-3 text-xs text-base-content/50">
+                    No payments recorded yet.
+                  </td>
+                </tr>
+                <tr :for={{id, payment} <- @streams.payments} id={id} class={table_row_class()}>
+                  <td class="px-2 whitespace-nowrap">{format_date(payment.paid_on)}</td>
+                  <td class="px-2">
+                    <span class={[
+                      "rounded-full px-2 py-0.5 text-2xs font-medium",
+                      if(payment.method == "tds",
+                        do: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+                        else: "bg-base-200 text-base-content/70"
+                      )
+                    ]}>
+                      {InvoicePayment.method_label(payment.method)}
+                    </span>
+                  </td>
+                  <td class="px-2 max-w-48 truncate font-mono text-xs" title={payment.note}>
+                    {payment.reference || "—"}
+                  </td>
+                  <td class="px-2 text-right tabular-nums font-medium">
+                    {money(payment.amount, payment.currency, decimals: 2, space: true)}
+                  </td>
+                  <td class="px-2 text-right">
+                    <button
+                      id={"delete-payment-#{payment.id}"}
+                      type="button"
+                      phx-click="delete_payment"
+                      phx-value-id={payment.id}
+                      data-confirm="Remove this payment? The balance due will be worked out again. The audit log keeps a record."
+                      class={row_delete_class()}
+                      aria-label="Remove payment"
+                    >
+                      <.icon name="hero-trash" class="size-4" />
+                    </button>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </.card>
       </div>
 
       <%!-- A portrait A4 sheet on a desk; aspect-ratio is only a minimum, so a long invoice grows downward. The id lets tests target the document rather than the notification bell. --%>
@@ -498,7 +757,12 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
         </div>
       </div>
 
-      <.actions_drawer invoice={@invoice} e_way_bill={@e_way_bill} gst_tools={@gst_tools?} />
+      <.actions_drawer
+        invoice={@invoice}
+        e_way_bill={@e_way_bill}
+        gst_tools={@gst_tools?}
+        balance_due={@balance_due}
+      />
 
       <div
         :if={@show_qr_modal}
@@ -509,9 +773,9 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             <div>
               <h3 class="text-base font-bold">QR Codes & Payments</h3>
               <p class="text-xs text-base-content/60">
-                Invoice {@invoice.invoice_number} &bull; Total Due:
+                Invoice {@invoice.invoice_number} &bull; Balance Due:
                 <strong class="text-emerald-600 dark:text-emerald-400">{money(
-                  @invoice.grand_total,
+                  @balance_due,
                   @invoice.currency
                 )}</strong>
               </p>
@@ -532,7 +796,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             <.upi_qr
               invoice={@invoice}
               size_class="w-48 h-48"
-              caption={"Scan with GPay, PhonePe, Paytm, BHIM or any UPI app to pay #{money(@invoice.grand_total, @invoice.currency)}"}
+              caption={"Scan with GPay, PhonePe, Paytm, BHIM or any UPI app to pay #{money(@balance_due, @invoice.currency)}"}
               caption_class="mt-2 text-xs text-center font-medium text-base-content/80"
             />
           </div>
@@ -792,6 +1056,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
   attr :invoice, :map, required: true
   attr :e_way_bill, :map, default: nil
   attr :gst_tools, :boolean, default: true, doc: "whether IRN and e-way bill actions apply"
+  attr :balance_due, :integer, default: 0, doc: "minor units still owed"
 
   # Every action on the invoice, in a panel that slides in from the right.
   # Opening and closing are client-only JS, so they survive LiveView patches.
@@ -875,6 +1140,14 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             label="Razorpay / UPI Link"
             hint="Create a payment link for the client"
             phx-click={JS.push("generate_payment_link") |> hide_drawer()}
+          />
+          <.drawer_item
+            :if={payable?(@invoice, @balance_due)}
+            id="drawer-record-payment"
+            icon="hero-banknotes"
+            label="Record Payment"
+            hint="An advance, an instalment, the balance or TDS"
+            phx-click={JS.push("toggle_payment_form") |> hide_drawer()}
           />
           <.drawer_item
             :if={@invoice.status != "Cancelled"}

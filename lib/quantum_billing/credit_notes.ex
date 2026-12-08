@@ -70,8 +70,8 @@ defmodule QuantumBilling.CreditNotes do
   or binned invoice. A missing total defaults to what is left to credit (a
   debit note, to the invoice's total); a missing taxable value or tax is taken
   from the total in the invoice's own proportion. A credit note that leaves
-  nothing to credit on an unpaid invoice marks it "Credited"; a debit note on
-  a credited one makes it owed again.
+  nothing owed marks the invoice "Credited", or "Paid" if payments make up
+  the rest; a debit note on a settled one makes it owed again.
 
   The note takes the next number of its type's series (Rule 53 of the CGST
   Rules: consecutive, at most 16 characters) and today's date where the
@@ -165,28 +165,7 @@ defmodule QuantumBilling.CreditNotes do
   def creditable(%Invoice{} = invoice), do: creditable(Repo, invoice)
 
   defp creditable(repo, %Invoice{id: id, grand_total: grand_total}) do
-    net =
-      repo.one(
-        from n in CreditNote,
-          where: n.invoice_id == ^id and n.status != "Cancelled",
-          select:
-            type(
-              coalesce(
-                sum(
-                  fragment(
-                    "CASE WHEN ? = 'Credit' THEN -? ELSE ? END",
-                    n.note_type,
-                    n.grand_total,
-                    n.grand_total
-                  )
-                ),
-                0
-              ),
-              :integer
-            )
-      )
-
-    max((grand_total || 0) + net, 0)
+    max((grand_total || 0) + QuantumBilling.Payments.notes_net(repo, id), 0)
   end
 
   defp attr(attrs, key), do: Map.get(attrs, to_string(key)) || Map.get(attrs, key)
@@ -265,33 +244,23 @@ defmodule QuantumBilling.CreditNotes do
     do:
       Ecto.Changeset.add_error(changeset, :invoice_id, "is in the Bin, so no note can be issued")
 
-  # Paid and cancelled invoices keep their status; a paid one's credit is the
-  # client's to use (see `Invoices.outstanding_by_client/1`).
-  defp settle_status(repo, %Invoice{status: status} = invoice, before, note) do
+  # The same rules as a payment (Payments.settled_status/3): nothing owed is
+  # "Paid" if money came in, else "Credited"; owed with money in is "Partially
+  # Paid". A paid invoice's credit is the client's to use (see
+  # `Invoices.outstanding_by_client/1`). A cancelled invoice keeps its status.
+  defp settle_status(repo, %Invoice{} = invoice, before, note) do
     left =
       if note.note_type == "Credit",
         do: before - note.grand_total,
         else: before + note.grand_total
 
-    new_status =
-      cond do
-        status in ["Paid", "Cancelled"] -> nil
-        status == "Credited" and left > 0 -> reopened_status(invoice)
-        status != "Credited" and left <= 0 -> "Credited"
-        true -> nil
-      end
+    amount_paid = invoice.amount_paid || 0
 
-    case new_status do
-      nil -> {:ok, nil}
+    case QuantumBilling.Payments.settled_status(invoice, left - amount_paid, amount_paid) do
+      same when same == invoice.status -> {:ok, nil}
       new_status -> invoice |> Ecto.Changeset.change(status: new_status) |> repo.update()
     end
   end
-
-  # What a credited invoice was before: registered with the IRP, or not.
-  defp reopened_status(%Invoice{irn: irn}) when is_binary(irn) and irn != "",
-    do: "E-Invoice Generated"
-
-  defp reopened_status(_invoice), do: "Draft"
 
   # An unknown type still takes a number, and the changeset then refuses it.
   defp series("Debit"), do: "Debit"

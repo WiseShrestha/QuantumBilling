@@ -43,7 +43,7 @@ defmodule QuantumBillingWeb.API.OpenAPITest do
 
   test "each schema's properties are exactly its serializer's fields", %{spec: spec} do
     for {schema, fields, optional} <- [
-          {"Invoice", V1.InvoiceJSON.fields(), ~w(items payment_url)},
+          {"Invoice", V1.InvoiceJSON.fields(), ~w(items payments payment_url)},
           {"Client", V1.ClientJSON.fields(), []},
           {"EWayBill", V1.EWayBillJSON.fields(), []},
           {"CreditNote", V1.CreditNoteJSON.fields(), []},

@@ -30,11 +30,14 @@ defmodule QuantumBillingWeb.API.ActionsTest do
           "amount" => 118_000
         })
 
-      assert json_response(conn, 200)["data"]["status"] == "Paid"
+      data = json_response(conn, 200)["data"]
+      assert data["status"] == "Paid"
+      assert %{"amount_paid" => 118_000, "balance_due" => 0} = data["amounts"]
 
-      paid = Repo.get!(Invoice, invoice.id)
-      assert paid.status == "Paid"
-      assert paid.razorpay_payment_id == "ext:NEFT-0042"
+      assert [%{"reference" => "NEFT-0042", "amount" => 118_000, "method" => "bank_transfer"}] =
+               data["payments"]
+
+      assert Repo.get!(Invoice, invoice.id).status == "Paid"
 
       assert Repo.exists?(
                from l in AuditLog,
@@ -42,19 +45,39 @@ defmodule QuantumBillingWeb.API.ActionsTest do
              )
     end
 
-    test "refuses a partial payment, a second payment and a cancelled invoice" do
+    test "takes part of the balance, then the rest, and refuses more" do
       {raw, _key} = api_key_fixture(["invoices:payments"])
       invoice = invoice()
       path = ~p"/api/v1/invoices/#{invoice.id}/payments"
 
-      partial = raw |> api_conn() |> api_post(path, %{"reference" => "R1", "amount" => 100})
-      assert %{"amount" => [_]} = json_response(partial, 422)["error"]["fields"]
-      assert Repo.get!(Invoice, invoice.id).status == "Draft"
+      part =
+        raw
+        |> api_conn()
+        |> api_post(path, %{
+          "reference" => "R1",
+          "amount" => 18_000,
+          "method" => "tds",
+          "paid_on" => "2026-03-05"
+        })
 
-      raw |> api_conn() |> api_post(path, %{"reference" => "R2", "amount" => 118_000})
-      again = raw |> api_conn() |> api_post(path, %{"reference" => "R3", "amount" => 118_000})
+      data = json_response(part, 200)["data"]
+      assert data["status"] == "Partially Paid"
+      assert %{"amount_paid" => 18_000, "balance_due" => 100_000} = data["amounts"]
+      assert [%{"method" => "tds", "paid_on" => "2026-03-05"}] = data["payments"]
+
+      too_much = raw |> api_conn() |> api_post(path, %{"reference" => "R2", "amount" => 200_000})
+      assert %{"amount" => [message]} = json_response(too_much, 422)["error"]["fields"]
+      assert message =~ "due on this invoice"
+
+      rest = raw |> api_conn() |> api_post(path, %{"reference" => "R3", "amount" => 100_000})
+      assert json_response(rest, 200)["data"]["status"] == "Paid"
+
+      again = raw |> api_conn() |> api_post(path, %{"reference" => "R4", "amount" => 100})
       assert json_response(again, 409)["error"]["code"] == "already_paid"
+    end
 
+    test "refuses a cancelled invoice and a method it doesn't know" do
+      {raw, _key} = api_key_fixture(["invoices:payments"])
       cancelled = invoice(%{status: "Cancelled"})
 
       conn =
@@ -66,6 +89,17 @@ defmodule QuantumBillingWeb.API.ActionsTest do
         })
 
       assert json_response(conn, 409)["error"]["code"] == "cancelled"
+
+      conn =
+        raw
+        |> api_conn()
+        |> api_post(~p"/api/v1/invoices/#{invoice().id}/payments", %{
+          "reference" => "R5",
+          "amount" => 100,
+          "method" => "razorpay"
+        })
+
+      assert json_response(conn, 422)["error"]["fields"]["method"]
     end
 
     test "refuses unknown fields and a missing reference" do

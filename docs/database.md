@@ -300,7 +300,7 @@ Application client types are Registered Business, Composition Scheme, SEZ Unit, 
 
 The partial unique `clients_gstin_unique` index covers non-null GSTINs only when `deleted_at IS NULL`. B-tree indexes cover `name`, `email`, and `status`; GIN trigram indexes cover substring searches on `name`, `gstin`, and `email`. `clients_custom_fields_index` is a GIN `jsonb_path_ops` index on `custom_fields` for the list filters, which match with `@>`. A partial `deleted_at` index supports the Bin.
 
-**Balance source:** `clients.outstanding` is a historical storage column, not a maintained receivables ledger. The clients context computes displayed outstanding from kept invoices not Paid/Cancelled, minus non-cancelled credit notes and plus debit notes, floored at zero. It writes the computed value into the returned struct for display. Direct SQL reporting should reproduce that rule rather than summing the stored client column.
+**Balance source:** `clients.outstanding` is a historical storage column, not a maintained receivables ledger. The clients context computes displayed outstanding from each kept, uncancelled invoice's `grand_total - amount_paid` (at least 0), minus non-cancelled credit notes and plus debit notes, floored at zero. It writes the computed value into the returned struct for display. Direct SQL reporting should reproduce that rule rather than summing the stored client column.
 
 Source: [client schema](../lib/quantum_billing/clients/client.ex), [computed client balances](../lib/quantum_billing/clients.ex), [invoice balance query](../lib/quantum_billing/invoices.ex).
 
@@ -333,6 +333,7 @@ A saved invoice contains both relationships and snapshots. Editing a customer's 
 | `prices_include_tax`, `round_to_whole_units` | `boolean` | Required; `false` and `true`. Snapshots of the business settings |
 | `custom_fields` | `jsonb` | Required; `{}`; see [`field_definitions`](#field_definitions) |
 | `status` | `varchar(255)` | Required; `Draft` |
+| `amount_paid` | `bigint` | Required; `0`. The sum of the invoice's [`invoice_payments`](#invoice_payments), kept in step in the transaction that writes them; never cast from params |
 | `template_id` | `bigint` FK → same-schema `invoice_templates.id` | Nullable; delete sets `NULL` |
 | `layout_xml` | `text` | Nullable; frozen layout structure at issue |
 | `irn`, `ack_number` | `varchar(255)` | Nullable; government registration details |
@@ -347,7 +348,7 @@ A saved invoice contains both relationships and snapshots. Editing a customer's 
 | `deleted_at` | timestamp | Nullable; Bin marker |
 | `quotation_id` | `bigint` FK → same-schema `quotations.id` | Nullable; unique; delete sets `NULL`. The quotation this invoice was converted from. Set only by the conversion, never from params |
 
-Application statuses are Draft, Pending E-Invoice, E-Invoice Generated, E-Invoice Failed, Paid, and Cancelled. Application invoice types are Tax Invoice, Bill of Supply, Export Invoice, Credit Note, and Debit Note. The separate `credit_notes` table holds adjustment-note records; it is not merely an alias for the invoice type field.
+Application statuses are Draft, Pending E-Invoice, E-Invoice Generated, E-Invoice Failed, Partially Paid, Paid, Credited, and Cancelled. Application invoice types are Tax Invoice, Bill of Supply, Export Invoice, Credit Note, and Debit Note. The separate `credit_notes` table holds adjustment-note records; it is not merely an alias for the invoice type field.
 
 `invoices_totals_non_negative` checks the taxable value, tax components, grand total, total item count, and total quantity. `round_off` is deliberately excluded because it can be negative. The application requires a line item and rejects a due date before the invoice date; those rules are not database checks.
 
@@ -365,6 +366,30 @@ Indexes:
 - Partial Bin index: `deleted_at` where it is not null.
 
 Source: [invoice schema](../lib/quantum_billing/invoices/invoice.ex), [numbering and invoice context](../lib/quantum_billing/invoices.ex), [sort-index migration](../priv/repo/migrations/20261015110034_add_invoice_sort_indexes.exs).
+
+### `invoice_payments`
+
+The payments received against an invoice: advances, instalments, the balance, and tax the client withheld at source.
+
+| Columns | SQL type | Required/default |
+| --- | --- | --- |
+| `invoice_id` | `bigint` FK → same-schema `invoices.id` | Required; delete cascades |
+| `amount` | `bigint` | Required; minor units of `currency`, greater than 0 |
+| `currency` | `varchar(255)` | Required; `INR`. The invoice's |
+| `paid_on` | `date` | Required |
+| `method` | `varchar(255)` | Required; `bank_transfer`, `upi`, `cash`, `cheque`, `tds`, `razorpay` or `other` |
+| `reference` | `varchar(255)` | Nullable; UTR, cheque or certificate number, or the gateway payment id |
+| `razorpay_payment_id` | `varchar(255)` | Nullable; unique where set |
+| `note` | `text` | Nullable |
+| `inserted_at`, `updated_at` | timestamp | Required |
+
+`invoice_payments_amount_positive` and `invoice_payments_method_valid` check the amount and method. The partial unique index on `razorpay_payment_id` is what records a redelivered gateway payment once. `invoice_id` is indexed.
+
+Recording a payment locks the invoice row `FOR UPDATE`, reads its balance due (`grand_total` plus debit notes, less credit notes, less `amount_paid`), inserts the row, and updates `amount_paid` and `status` in one transaction. A payment by hand may be at most the balance due plus 5%; a verified gateway payment is recorded as received. Removing a payment takes the same lock and works both out again. Who recorded or removed one is in the audit log, not on the row.
+
+The tenant migration `20261208152707_create_invoice_payments` gave every invoice already Paid with a total above 0 one row for its `grand_total`, dated from its `updated_at`, with `method` `razorpay` for a gateway payment id and `other` for an `ext:` reference (stored without the prefix), and set its `amount_paid` to its total.
+
+Sources: [payment schema](../lib/quantum_billing/payments/invoice_payment.ex), [payments](../lib/quantum_billing/payments.ex), [migration](../priv/repo/tenant_migrations/20261208152707_create_invoice_payments.exs).
 
 ### `invoice_items`
 
@@ -900,7 +925,7 @@ Sources: [schema-transfer migration](../priv/repo/migrations/20261015115410_move
 
 The application's JSON export is a business-data export, not a full PostgreSQL backup. Format version `3.3` stores money in minor units and can upgrade the supported older `2.0`, `2.1`, `3.0`, `3.1` and `3.2` files on restore; a file older than `3.3` has no quotations and restores with none. Files older than `3.2` were written before VAT, so restore treats every record in them as GST: `tax_regime` `gst`, `vat_amount` 0, an empty `tax_breakdown`, no reverse charge, rounding on, and client `country` `IN`. Files without custom fields restore with `custom_fields` `{}`.
 
-The export includes selected organization settings (with the tax regime, VAT number and country, inclusive pricing and rounding) plus, in restore order, field definitions, tax rates, clients, templates, design-asset records, quotations (without `user_id`, which points at `public.users`; with `public_token` and `deleted_at`, so links and Bin state survive), quotation items, invoices (with `quotation_id`), invoice items, e-way bills, Part-B updates, recurring profiles, credit notes, compliance tasks, compliance filings (without `user_id`, as tasks leave out their author), and audit logs. A file written before filings existed restores with none. Every record type that has `custom_fields` exports it. Restore drops a field definition whose object, key or type is not valid. It retains deleted/archived markers. It omits protected credentials, calendar connections and their event links, users, sessions, TOTP enrolments, memberships, business definitions, installation settings, Oban jobs/peers, notifications, email delivery history, and incoming webhook events. Uploaded logo and design-image bytes are not embedded; a path reference alone is not an asset backup. Restore drops `design_assets` rows whose path or kind is malformed. A restored row makes that business the owner of the path, which is the same trust a restore already gives `doc_logo_path`; paths are unguessable content hashes, so only someone who already has the file name can claim it this way.
+The export includes selected organization settings (with the tax regime, VAT number and country, inclusive pricing and rounding) plus, in restore order, field definitions, tax rates, clients, templates, design-asset records, quotations (without `user_id`, which points at `public.users`; with `public_token` and `deleted_at`, so links and Bin state survive), quotation items, invoices (with `quotation_id` and `amount_paid`), invoice items, invoice payments, e-way bills, Part-B updates, recurring profiles, credit notes, compliance tasks, compliance filings (without `user_id`, as tasks leave out their author), and audit logs. A file written before filings existed restores with none. A file written before the payment ledger gives each of its Paid invoices one payment for its total, as the ledger's migration did. Every record type that has `custom_fields` exports it. Restore drops a field definition whose object, key or type is not valid. It retains deleted/archived markers. It omits protected credentials, calendar connections and their event links, users, sessions, TOTP enrolments, memberships, business definitions, installation settings, Oban jobs/peers, notifications, email delivery history, and incoming webhook events. Uploaded logo and design-image bytes are not embedded; a path reference alone is not an asset backup. Restore drops `design_assets` rows whose path or kind is malformed. A restored row makes that business the owner of the path, which is the same trust a restore already gives `doc_logo_path`; paths are unguessable content hashes, so only someone who already has the file name can claim it this way.
 
 Export streams explicit field maps inside one transaction. Restore replaces the listed business tables in one transaction, inserts parents before children in batches, and resynchronizes primary-key sequences. A failure rolls back the transaction. Omitted credentials must be configured separately; the file is not a copy of the application's encryption-key environment.
 
@@ -1003,7 +1028,7 @@ ORDER BY queue, state;
 ## 11. What the current model does not define
 
 - No product catalog, inventory/stock movements, purchase ledger, payroll, bank-reconciliation ledger, or double-entry general ledger is defined by these tables.
-- No separate payment/allocation table models partial payments; current invoice payment tracking uses status and Razorpay reference fields.
+- `invoice_payments` records payments per invoice, but nothing allocates one payment across several invoices or models refunds and settlement fees.
 - No foreign-currency accounting ledger or exchange-gain/loss model is defined merely by storing `currency` and `exchange_rate`. An invoice in AED or GBP is billed and totalled in that currency; reports add amounts by number and do not convert between currencies.
 - No custom objects: custom fields extend the six existing record types only. There is no custom field that links to another record.
 - No VAT return filing. A VAT business gets its VAT totals and per-rate breakdown from reports, but no return file is generated for any country.

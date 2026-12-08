@@ -142,4 +142,33 @@ defmodule QuantumBillingWeb.PublicInvoiceLiveTest do
     assert has_element?(view, "#invoice-cancelled")
     refute has_element?(view, "#pay-now")
   end
+
+  test "a part-paid invoice shows what was paid and asks for the balance", %{conn: conn} do
+    invoice =
+      Repo.insert!(%Invoice{
+        invoice_number: "INV-9930",
+        invoice_date: ~D[2026-03-01],
+        place_of_supply: "Maharashtra",
+        company_state: "Maharashtra",
+        client_name: "Zeta Logistics",
+        public_token: "tok_public_part_paid_9930",
+        grand_total: 1_000_000,
+        status: "Draft"
+      })
+
+    {:ok, _} =
+      QuantumBilling.Payments.add_payment(invoice, %{
+        "amount" => "6000",
+        "paid_on" => "2026-03-05",
+        "method" => "bank_transfer"
+      })
+
+    {:ok, view, _html} = live(conn, ~p"/pay/#{invoice.public_token}")
+
+    assert has_element?(view, "#invoice-payment-summary", "4,000")
+    assert has_element?(view, "#invoice-part-paid", "6,000")
+    assert has_element?(view, "#upi-payment", "Scan & Pay")
+    assert has_element?(view, "#upi-payment", "4,000")
+    assert has_element?(view, "#pay-now")
+  end
 end

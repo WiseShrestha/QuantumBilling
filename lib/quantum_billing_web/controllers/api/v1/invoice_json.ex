@@ -14,6 +14,10 @@ defmodule QuantumBillingWeb.API.V1.InvoiceJSON do
 
   Amounts are integer minor units of `currency`: `currency_exponent` is the
   number of decimal places, 2 for most currencies and 3 for KWD, BHD and OMR.
+
+  `amounts.amount_paid` is the sum of the payments received and
+  `amounts.balance_due` what is still owed after them and the invoice's
+  credit and debit notes. A single invoice also lists its `payments`.
   """
 
   use QuantumBillingWeb, :verified_routes
@@ -21,6 +25,8 @@ defmodule QuantumBillingWeb.API.V1.InvoiceJSON do
   alias QuantumBilling.ApiKeys.ApiKey
   alias QuantumBilling.CustomFields
   alias QuantumBilling.Invoices.Invoice
+  alias QuantumBilling.Payments
+  alias QuantumBilling.Payments.InvoicePayment
 
   @fields ~w(id number type status invoice_date due_date payment_terms place_of_supply
              currency currency_exponent tax_regime reverse_charge tax_breakdown client amounts e_invoice
@@ -36,18 +42,43 @@ defmodule QuantumBillingWeb.API.V1.InvoiceJSON do
   def item_fields, do: @item_fields
 
   def index(%{page: page, api_key: key}) do
+    definitions = CustomFields.api_definitions("invoice")
+    balances = Payments.balances(page.rows)
+
     %{
-      data: Enum.map(page.rows, &invoice(&1, key, CustomFields.api_definitions("invoice"))),
+      data: Enum.map(page.rows, &invoice(&1, key, definitions, Map.fetch!(balances, &1.id))),
       meta: QuantumBillingWeb.API.Pagination.meta(page)
     }
   end
 
   def show(%{invoice: invoice, api_key: key}) do
     definitions = CustomFields.api_definitions("invoice")
-    %{data: invoice |> invoice(key, definitions) |> Map.put(:items, items(invoice))}
+    balance = Payments.balance_due(invoice)
+
+    %{
+      data:
+        invoice
+        |> invoice(key, definitions, balance)
+        |> Map.put(:items, items(invoice))
+        |> Map.put(:payments, Enum.map(Payments.list_payments(invoice), &payment/1))
+    }
   end
 
-  defp invoice(%Invoice{} = invoice, %ApiKey{} = key, definitions) do
+  defp payment(%InvoicePayment{} = payment) do
+    %{
+      id: payment.id,
+      amount: payment.amount,
+      currency: payment.currency,
+      paid_on: payment.paid_on,
+      method: payment.method,
+      reference: payment.reference,
+      razorpay_payment_id: payment.razorpay_payment_id,
+      note: payment.note,
+      created_at: payment.inserted_at
+    }
+  end
+
+  defp invoice(%Invoice{} = invoice, %ApiKey{} = key, definitions, balance_due) do
     %{
       id: invoice.id,
       number: invoice.invoice_number,
@@ -79,7 +110,9 @@ defmodule QuantumBillingWeb.API.V1.InvoiceJSON do
         cess: invoice.cess_amount,
         vat: invoice.vat_amount,
         round_off: invoice.round_off,
-        grand_total: invoice.grand_total
+        grand_total: invoice.grand_total,
+        amount_paid: invoice.amount_paid || 0,
+        balance_due: balance_due
       },
       # `mode` is "demo" for an IRN made by the sandbox, which was never filed
       # with the government; "live" for a real one; nil before registration.

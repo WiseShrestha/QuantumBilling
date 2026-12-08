@@ -331,4 +331,82 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
       assert has_element?(view, ~s(#ewb-mode-badge[data-mode="demo"]))
     end
   end
+
+  describe "payments" do
+    test "records part of the total, then the rest", %{conn: conn} do
+      # ₹70,800.
+      invoice = create_invoice()
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      assert has_element?(view, "#invoice-payments-empty")
+      assert has_element?(view, "#invoice-balance-due", "70,800.00")
+
+      view |> element("#record-payment-toggle") |> render_click()
+      assert has_element?(view, "#record-payment-form")
+
+      view
+      |> form("#record-payment-form", %{
+        "invoice_payment" => %{
+          "amount" => "50000",
+          "paid_on" => "2024-06-01",
+          "method" => "upi",
+          "reference" => "UTR-778"
+        }
+      })
+      |> render_submit()
+
+      assert has_element?(view, "#invoice-actions-status", "Partially Paid")
+      assert has_element?(view, "#invoice-amount-paid", "50,000.00")
+      assert has_element?(view, "#invoice-balance-due", "20,800.00")
+      assert has_element?(view, "#invoice-payments tr[id^=payments-]", "UTR-778")
+      # The document prints it too.
+      assert has_element?(view, "#doc-balance-due", "20,800.00")
+
+      view |> element("#record-payment-toggle") |> render_click()
+
+      view
+      |> form("#record-payment-form", %{"invoice_payment" => %{"amount" => "20800"}})
+      |> render_submit()
+
+      assert has_element?(view, "#invoice-actions-status", "Paid")
+      assert has_element?(view, "#invoice-balance-due", "0.00")
+      refute has_element?(view, "#record-payment-toggle")
+    end
+
+    test "refuses more than the balance due, and says how much is due", %{conn: conn} do
+      invoice = create_invoice()
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      view |> element("#record-payment-toggle") |> render_click()
+
+      html =
+        view
+        |> form("#record-payment-form", %{"invoice_payment" => %{"amount" => "90000"}})
+        |> render_submit()
+
+      assert html =~ "70800.00 due on this invoice"
+      assert QuantumBilling.Payments.list_payments(invoice) == []
+    end
+
+    test "removes a payment recorded by mistake", %{conn: conn} do
+      invoice = create_invoice()
+
+      {:ok, _} =
+        QuantumBilling.Payments.add_payment(invoice, %{
+          "amount" => "1000",
+          "paid_on" => "2024-06-01",
+          "method" => "cash"
+        })
+
+      [payment] = QuantumBilling.Payments.list_payments(invoice)
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      assert has_element?(view, ~s(#delete-payment-#{payment.id}[data-confirm]))
+      view |> element("#delete-payment-#{payment.id}") |> render_click()
+
+      assert has_element?(view, "#invoice-payments-empty")
+      assert has_element?(view, "#invoice-amount-paid", "0.00")
+      refute has_element?(view, "#invoice-actions-status", "Partially Paid")
+    end
+  end
 end

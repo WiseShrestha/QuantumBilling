@@ -45,6 +45,8 @@ defmodule QuantumBilling.Invoices.Invoice do
     "Pending E-Invoice",
     "E-Invoice Generated",
     "E-Invoice Failed",
+    # Some payments received, some balance still due.
+    "Partially Paid",
     "Paid",
     # Credit notes have brought it to nothing owed.
     "Credited",
@@ -86,6 +88,10 @@ defmodule QuantumBilling.Invoices.Invoice do
     field :cess_amount, :integer, default: 0
     field :round_off, :integer, default: 0
     field :grand_total, :integer, default: 0
+    # The sum of its payments' amounts, kept in step by QuantumBilling.Payments
+    # in the transaction that writes them. Never cast from params.
+    field :amount_paid, :integer, default: 0
+    has_many :payments, QuantumBilling.Payments.InvoicePayment
 
     # The regime the invoice was raised under, snapshotted from the business.
     field :tax_regime, :string, default: "gst"

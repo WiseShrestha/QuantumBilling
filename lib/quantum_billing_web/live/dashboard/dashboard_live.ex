@@ -395,6 +395,7 @@ defmodule QuantumBillingWeb.DashboardLive do
         tone: :strong
       },
       %{label: "Draft", value: status_counts["Draft"] || 0, tone: :medium},
+      %{label: "Partially Paid", value: status_counts["Partially Paid"] || 0, tone: :partial},
       # :positive, not :soft, which is the failure red.
       %{label: "Paid", value: status_counts["Paid"] || 0, tone: :positive},
       %{label: "Credited", value: status_counts["Credited"] || 0, tone: :muted},

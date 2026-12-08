@@ -40,7 +40,7 @@ defmodule QuantumBilling.Payments.QRCode do
           [
             pa: vpa,
             pn: name,
-            am: amount(invoice.grand_total),
+            am: amount(payable_amount(invoice)),
             cu: "INR",
             tn: note(invoice),
             tr: reference(invoice)
@@ -53,6 +53,12 @@ defmodule QuantumBilling.Payments.QRCode do
   end
 
   def upi_uri(_invoice, _organization), do: {:error, :no_upi_id}
+
+  # What is still owed on a saved invoice: after part payments, the balance.
+  defp payable_amount(%Invoice{id: id} = invoice) when is_integer(id),
+    do: QuantumBilling.Payments.balance_due(invoice)
+
+  defp payable_amount(%Invoice{grand_total: total}), do: total
 
   @doc "Whether a payment QR can be drawn, so a page can explain why not."
   def upi_configured?(organization \\ nil)

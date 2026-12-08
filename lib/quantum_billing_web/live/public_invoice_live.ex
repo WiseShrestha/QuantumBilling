@@ -53,6 +53,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
          |> assign(:page_title, "Tax Invoice #{invoice.invoice_number}")
          |> assign(:payment_error, nil)
          |> assign(:invoice, invoice)
+         |> assign(:balance_due, Payments.balance_due(invoice))
          |> assign(:business, business)
          |> assign(:doc, doc)
          |> assign(:accent, accent)
@@ -139,6 +140,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
 
         socket
         |> assign(:invoice, invoice)
+        |> assign(:balance_due, Payments.balance_due(invoice))
         |> assign(:doc, doc)
         |> assign(:accent, accent)
         |> assign(:logo, logo)
@@ -167,10 +169,24 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
             <h1 class="text-xl font-bold tracking-tight text-base-content">
               Tax Invoice {@invoice.invoice_number}
             </h1>
-            <p class="text-xs text-base-content/60 mt-0.5">
+            <p :if={@invoice.amount_paid in [nil, 0]} class="text-xs text-base-content/60 mt-0.5">
               Issued on {format_date(@invoice.invoice_date)} · Total Due:
               <strong class="text-emerald-600 dark:text-emerald-400">{money(
                 @invoice.grand_total,
+                @invoice.currency
+              )}</strong>
+            </p>
+            <p
+              :if={@invoice.amount_paid not in [nil, 0]}
+              id="invoice-payment-summary"
+              class="text-xs text-base-content/60 mt-0.5"
+            >
+              Issued on {format_date(@invoice.invoice_date)} · Total {money(
+                @invoice.grand_total,
+                @invoice.currency
+              )} · Paid {money(@invoice.amount_paid, @invoice.currency)} · Balance Due:
+              <strong class="text-emerald-600 dark:text-emerald-400">{money(
+                @balance_due,
                 @invoice.currency
               )}</strong>
             </p>
@@ -242,8 +258,21 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
           class="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-600 dark:text-emerald-400 font-medium flex items-center gap-2"
         >
           <.icon name="hero-check-badge" class="size-5 shrink-0" />
-          <span>Payment of {money(@invoice.grand_total, @invoice.currency)} was successfully received. Transaction Ref:
+          <span>Payment of {money(@invoice.amount_paid, @invoice.currency)} was successfully received. Transaction Ref:
           <strong class="font-mono">{@invoice.razorpay_payment_id || "Direct Receipt"}</strong></span>
+        </div>
+
+        <div
+          :if={@invoice.status == "Partially Paid"}
+          id="invoice-part-paid"
+          class="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 font-medium flex items-center gap-2"
+        >
+          <.icon name="hero-banknotes" class="size-5 shrink-0" />
+          <span>
+            Thank you: {money(@invoice.amount_paid, @invoice.currency)} received so far.
+            <strong>{money(@balance_due, @invoice.currency)}</strong>
+            is still due.
+          </span>
         </div>
 
         <div
@@ -256,7 +285,7 @@ defmodule QuantumBillingWeb.PublicInvoiceLive do
               <.icon name="hero-qr-code" class="size-4" /> Instant UPI Payment
             </div>
             <h2 class="text-lg font-bold text-base-content">
-              Scan & Pay {money(@invoice.grand_total, @invoice.currency)}
+              Scan & Pay {money(@balance_due, @invoice.currency)}
             </h2>
             <p class="text-xs text-base-content/70">
               Open Google Pay, PhonePe, Paytm, BHIM, or any banking app on your phone and scan this QR code to complete payment instantly.

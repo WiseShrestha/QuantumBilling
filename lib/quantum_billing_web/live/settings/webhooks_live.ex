@@ -11,7 +11,8 @@ defmodule QuantumBillingWeb.SettingsLive.Webhooks do
   @event_descriptions %{
     "invoice.created" => "An invoice is created",
     "invoice.updated" => "An invoice is edited",
-    "invoice.paid" => "A payment is recorded against an invoice",
+    "invoice.payment_recorded" => "A payment, full or part, is recorded against an invoice",
+    "invoice.paid" => "Payments bring an invoice's balance due to nothing",
     "invoice.cancelled" => "An invoice is cancelled",
     "invoice.e_invoice_generated" => "An IRN is registered",
     "invoice.e_invoice_failed" => "E-invoice registration fails",

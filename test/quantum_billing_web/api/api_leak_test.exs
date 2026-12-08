@@ -75,7 +75,9 @@ defmodule QuantumBillingWeb.API.LeakTest do
       shown = raw |> api_conn() |> get(~p"/api/v1/invoices/#{invoice.id}") |> json_response(200)
 
       assert listed["data"] |> hd() |> Map.keys() |> Enum.sort() == Enum.sort(@invoice_keys)
-      assert shown["data"] |> Map.keys() |> Enum.sort() == Enum.sort(["items" | @invoice_keys])
+
+      assert shown["data"] |> Map.keys() |> Enum.sort() ==
+               Enum.sort(["items", "payments" | @invoice_keys])
 
       assert shown["data"]["client"] |> Map.keys() |> Enum.sort() ==
                ~w(gstin id name state tax_number)

@@ -24,6 +24,7 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Invoices.InvoiceItem
   alias QuantumBilling.Money.Paise
+  alias QuantumBilling.Payments.InvoicePayment
   alias QuantumBilling.Quotations.Quotation
   alias QuantumBilling.Quotations.QuotationItem
   alias QuantumBilling.Recurring.RecurringProfile
@@ -94,7 +95,7 @@ defmodule QuantumBilling.Backup do
                      razorpay_payment_url razorpay_payment_id public_token template_id
                      layout_xml deleted_at custom_fields tax_regime vat_amount tax_breakdown
                      company_tax_number client_tax_number reverse_charge prices_include_tax
-                     round_to_whole_units quotation_id)a
+                     round_to_whole_units quotation_id amount_paid)a
 
   # deleted_at and public_token travel too: binned quotations stay in the Bin,
   # and a client's emailed link keeps working after a restore.
@@ -151,6 +152,10 @@ defmodule QuantumBilling.Backup do
   # Returns marked filed. No author, for the same reason as tasks.
   @compliance_filing_fields ~w(id type period_key filed_on arn note inserted_at)a
 
+  # The payment ledger. amount_paid on each invoice is the sum of these.
+  @invoice_payment_fields ~w(id invoice_id amount currency paid_on method reference
+                             razorpay_payment_id note inserted_at)a
+
   # Parents before children, so foreign keys resolve on restore.
   @sections [
     {:field_definitions, FieldDefinition, @field_definition_fields},
@@ -162,6 +167,7 @@ defmodule QuantumBilling.Backup do
     {:quotation_items, QuotationItem, @quotation_item_fields},
     {:invoices, Invoice, @invoice_fields},
     {:invoice_items, InvoiceItem, @item_fields},
+    {:invoice_payments, InvoicePayment, @invoice_payment_fields},
     {:e_way_bills, EWayBill, @e_way_bill_fields},
     {:e_way_bill_part_b_updates, PartBUpdate, @part_b_fields},
     {:recurring_profiles, RecurringProfile, @profile_fields},
@@ -259,6 +265,7 @@ defmodule QuantumBilling.Backup do
           Repo.delete_all(ComplianceFiling)
           Repo.delete_all(CreditNote)
           Repo.delete_all(InvoiceItem)
+          Repo.delete_all(InvoicePayment)
           Repo.delete_all(PartBUpdate)
           Repo.delete_all(EWayBill)
           Repo.delete_all(Invoice)
@@ -278,9 +285,13 @@ defmodule QuantumBilling.Backup do
 
           restore_organization!(data["organization"])
 
+          # A file from before the ledger: its paid invoices get one payment
+          # each for their total, as the ledger's migration gave them.
+          if not Map.has_key?(data, "invoice_payments"), do: backfill_payments!()
+
           # Rows keep their ids, so move every sequence past them.
           Enum.each(
-            ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates
+            ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items invoice_payments e_way_bills e_way_bill_part_b_updates
                invoice_templates design_assets recurring_profiles credit_notes compliance_tasks
                compliance_filings audit_logs),
             &resync_sequence/1
@@ -534,12 +545,16 @@ defmodule QuantumBilling.Backup do
         end
       end
 
-    fill_portal_mode(schema, cast)
+    schema |> fill_portal_mode(cast) |> fill_amount_paid(schema)
   end
 
   defp cast_row(other, schema, _fields) do
     Repo.rollback("#{schema} expected an object per row, got #{inspect(other)}.")
   end
+
+  # Older backups have no ledger: nothing paid until backfill_payments!/0 runs.
+  defp fill_amount_paid(%{amount_paid: nil} = row, Invoice), do: %{row | amount_paid: 0}
+  defp fill_amount_paid(row, _schema), do: row
 
   # Older backups without a portal mode: bills become demo, as in the migration that added it.
   defp fill_portal_mode(EWayBill, %{portal_mode: nil} = row), do: %{row | portal_mode: "demo"}
@@ -555,6 +570,32 @@ defmodule QuantumBilling.Backup do
     do: %{row | note_date: QuantumBilling.Compliance.local_date()}
 
   defp fill_portal_mode(_schema, row), do: row
+
+  defp backfill_payments! do
+    schema = Repo.business_schema!()
+
+    Repo.query!("""
+    INSERT INTO "#{schema}".invoice_payments
+      (invoice_id, amount, currency, paid_on, method, reference, razorpay_payment_id,
+       note, inserted_at, updated_at)
+    SELECT id, grand_total, COALESCE(currency, 'INR'),
+           COALESCE(updated_at::date, invoice_date, CURRENT_DATE),
+           CASE WHEN razorpay_payment_id IS NULL OR razorpay_payment_id LIKE 'ext:%'
+                THEN 'other' ELSE 'razorpay' END,
+           CASE WHEN razorpay_payment_id LIKE 'ext:%' THEN substr(razorpay_payment_id, 5) END,
+           CASE WHEN razorpay_payment_id IS NOT NULL AND razorpay_payment_id NOT LIKE 'ext:%'
+                 AND row_number() OVER (PARTITION BY razorpay_payment_id ORDER BY id) = 1
+                THEN razorpay_payment_id END,
+           'Recorded before the payment ledger existed', now(), now()
+    FROM "#{schema}".invoices
+    WHERE status = 'Paid' AND grand_total > 0
+    """)
+
+    Repo.query!("""
+    UPDATE "#{schema}".invoices SET amount_paid = grand_total
+    WHERE status = 'Paid' AND grand_total > 0
+    """)
+  end
 
   # The file holds paise; casting through Paise would read them as rupees.
   defp stored_type(schema, field) do

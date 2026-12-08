@@ -60,6 +60,7 @@ defmodule QuantumBilling.Audit.Catalog do
     {"generate_payment_link", "Created payment link", "Payments", "hero-link", :create},
     {"payment_link_cancelled", "Cancelled payment link", "Payments", "hero-link-slash", :danger},
     {"payment_received", "Payment received", "Payments", "hero-banknotes", :create},
+    {"payment_deleted", "Deleted payment", "Payments", "hero-trash", :danger},
     {"payment_rejected", "Payment rejected", "Payments", "hero-exclamation-triangle", :danger},
     # Recurring
     {"recurring_profile_created", "Created recurring profile", "Recurring", "hero-arrow-path",

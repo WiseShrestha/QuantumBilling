@@ -21,6 +21,7 @@ defmodule QuantumBilling.Webhooks do
   @event_types %{
     "invoice.created" => "invoice",
     "invoice.updated" => "invoice",
+    "invoice.payment_recorded" => "invoice",
     "invoice.paid" => "invoice",
     "invoice.cancelled" => "invoice",
     "invoice.e_invoice_generated" => "invoice",

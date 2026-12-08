@@ -41,8 +41,16 @@ defmodule QuantumBilling.ClientsPageTest do
         },
         attrs
       )
+      |> paid_in_full()
     )
   end
+
+  # A paid invoice has its payments recorded, as the ledger's migration does
+  # for every invoice paid before it.
+  defp paid_in_full(%Invoice{status: "Paid", amount_paid: 0} = invoice),
+    do: %{invoice | amount_paid: invoice.grand_total}
+
+  defp paid_in_full(invoice), do: invoice
 
   defp outstanding_by_name(rows), do: Map.new(rows, &{&1.name, &1.outstanding})
 

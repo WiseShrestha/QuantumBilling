@@ -74,14 +74,16 @@ defmodule QuantumBillingWeb.API.V1.InvoiceController do
   end
 
   @doc """
-  `POST /invoices/:id/payments`: a payment received outside the gateway. The
-  amount must cover the invoice; see `QuantumBilling.Payments.record_payment/4`.
+  `POST /invoices/:id/payments`: a payment received outside the gateway. It
+  may be part of what is owed, up to the balance due; see
+  `QuantumBilling.Payments.record_payment/4`.
   """
   def record_payment(conn, %{"id" => id}) do
     Idempotency.run(conn, fn ->
       with {:invoice, %{} = invoice} <- {:invoice, Invoices.get_invoice(id)},
-           {:ok, reference, amount} <- ActionParams.payment(conn.body_params),
-           {:ok, paid} <- Payments.record_payment(invoice, reference, amount, audit_opts(conn)) do
+           {:ok, reference, amount, opts} <- ActionParams.payment(conn.body_params),
+           {:ok, paid} <-
+             Payments.record_payment(invoice, reference, amount, opts ++ audit_opts(conn)) do
         {200,
          InvoiceJSON.show(%{
            invoice: Invoices.get_invoice(paid.id),
@@ -99,13 +101,6 @@ defmodule QuantumBillingWeb.API.V1.InvoiceController do
 
         {:error, :credited} ->
           conflict(:credited, "Credit notes already cover this invoice; nothing is owed.")
-
-        {:error, :partial_payment} ->
-          validation_failed(%{
-            "amount" => [
-              "must cover the invoice's grand total; partial payments are not supported"
-            ]
-          })
 
         {:error, %Ecto.Changeset{} = changeset} ->
           validation_failed(Error.changeset_fields(changeset))
@@ -139,6 +134,12 @@ defmodule QuantumBillingWeb.API.V1.InvoiceController do
 
         {:error, :paid} ->
           conflict(:paid, "A paid invoice cannot be cancelled; raise a credit note instead.")
+
+        {:error, :has_payments} ->
+          conflict(
+            :has_payments,
+            "Payments are recorded against this invoice; raise a credit note instead."
+          )
 
         {:error, :credited} ->
           conflict(

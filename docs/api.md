@@ -36,7 +36,7 @@ where.
 | `invoices:read` | `GET /invoices`, `GET /invoices/:id` |
 | `invoices:write` | `POST /invoices`, `POST /invoices/:id/cancel` |
 | `invoices:payment_links` | adds `payment_url` (the customer's payment page) to invoices. That URL lets anyone who has it view the invoice and pay it, so grant this only to a system that is meant to send it to the customer |
-| `invoices:payments` | `POST /invoices/:id/payments` — mark an invoice paid. Separate from `invoices:write`: creating invoices and declaring them paid are different trust |
+| `invoices:payments` | `POST /invoices/:id/payments` — record a payment, full or part. Separate from `invoices:write`: creating invoices and declaring them paid are different trust |
 | `invoices:e_invoice` | `POST /invoices/:id/e-invoice` — register with the government IRP (India GST only) |
 | `credit_notes:read` | `GET /credit-notes`, `GET /credit-notes/:id` |
 | `credit_notes:write` | `POST /invoices/:id/credit-notes` |
@@ -345,14 +345,19 @@ Records a payment received outside the payment gateway — a bank transfer your
 accounting system has matched, for example. Needs `invoices:payments`.
 
 ```json
-{"reference": "NEFT-HDFC-0042", "amount": 1180000}
+{"reference": "NEFT-HDFC-0042", "amount": 600000, "method": "bank_transfer", "paid_on": "2026-03-10"}
 ```
 
-`amount` is minor units of the invoice's currency and must cover the invoice's `grand_total`; partial payments
-are refused (422) rather than recorded as paid in full. The invoice becomes
-**Paid**, the customer gets a receipt, and `invoice.paid` is sent to webhooks,
-exactly as for a gateway payment. 409 `already_paid`, `cancelled` or `credited`
-(credit notes cover the whole invoice) if it can't be paid. Returns the invoice.
+`amount` is minor units of the invoice's currency: part or all of the
+`amounts.balance_due`, and at most 5% over it (422 beyond that). `method` is
+`bank_transfer` (the default), `upi`, `cash`, `cheque`, `tds` (tax the client
+withheld at source) or `other`; `paid_on` defaults to today where the business
+is. The invoice becomes **Partially Paid**, or **Paid** once nothing is owed.
+The customer gets a receipt and `invoice.payment_recorded` is sent to webhooks,
+then `invoice.paid` when the balance reaches 0, exactly as for a gateway
+payment. 409 `already_paid` (nothing is owed), `cancelled` or `credited`
+(credit notes cover the whole invoice) if it can't be paid. Returns the
+invoice, with its `payments`.
 
 ### `POST /api/v1/invoices/:id/cancel`
 
@@ -364,6 +369,7 @@ The invoice keeps its number and leaves GSTR-1. Refused with 409 when
 cancelling here would not be the whole story:
 
 - `paid` — raise a credit note instead;
+- `has_payments` — payments are recorded against it; raise a credit note instead;
 - `credited` — its credit notes already reverse it;
 - `irn_registered` — a live IRN must be cancelled on the IRP first;
 - `live_e_way_bill` — cancel the e-way bill first;

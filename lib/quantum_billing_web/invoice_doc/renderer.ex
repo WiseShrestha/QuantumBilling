@@ -406,7 +406,10 @@ defmodule QuantumBillingWeb.InvoiceDoc.Renderer do
   end
 
   defp block(%{block: %Block{type: :totals}} = assigns) do
-    assigns = assign(assigns, :lines, visible_totals(assigns.block, assigns.invoice))
+    assigns =
+      assigns
+      |> assign(:lines, visible_totals(assigns.block, assigns.invoice))
+      |> assign(:payment_lines, payment_lines(assigns.invoice))
 
     ~H"""
     <div class="qb-doc__totals" style={"width: #{@block.opts.box_width}px; max-width: 100%"}>
@@ -421,6 +424,16 @@ defmodule QuantumBillingWeb.InvoiceDoc.Renderer do
         <span>
           {Format.money(line.value, @invoice.currency, decimals: 2, space: true)}
         </span>
+      </div>
+
+      <%!-- After the total: what has been paid, and what is still owed. --%>
+      <div
+        :for={{id, label, value} <- @payment_lines}
+        id={"doc-#{id}"}
+        class={["qb-doc__total-line", id == "balance-due" && "qb-doc__total-line--strong"]}
+      >
+        <span>{label}</span>
+        <span>{Format.money(value, @invoice.currency, decimals: 2, space: true)}</span>
       </div>
 
       <p :if={Tax.reverse_charge_legend(@invoice)} class="qb-doc__muted qb-doc__legend">
@@ -721,6 +734,17 @@ defmodule QuantumBillingWeb.InvoiceDoc.Renderer do
       text -> text
     end
   end
+
+  # Only a saved invoice with payments: a draft on the design pad has none.
+  defp payment_lines(%Invoice{id: id, amount_paid: paid} = invoice)
+       when is_integer(id) and is_integer(paid) and paid > 0 do
+    [
+      {"amount-paid", "Amount Paid", paid},
+      {"balance-due", "Balance Due", QuantumBilling.Payments.balance_due(invoice)}
+    ]
+  end
+
+  defp payment_lines(_invoice), do: []
 
   defp total_value("taxable_value", invoice), do: invoice.taxable_value || 0
   defp total_value("cgst", invoice), do: invoice.cgst_amount || 0

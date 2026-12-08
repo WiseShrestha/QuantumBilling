@@ -7,6 +7,10 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
   Razorpay outage must not leave the link open. The link id is kept on the
   invoice so a payment that still arrives is matched and refused. If the link
   cannot be cancelled, the owner is told to cancel it in Razorpay.
+
+  Also queued by `QuantumBilling.Payments` with a `link_id`, for a link left
+  asking for too much after a payment was recorded some other way. That
+  invoice has already let go of the link, so only the link is cancelled.
   """
   use QuantumBilling.Worker,
     queue: :default,
@@ -29,6 +33,14 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
   end
 
   @impl QuantumBilling.Worker
+  def process(%Oban.Job{args: %{"invoice_id" => invoice_id, "link_id" => link_id}} = job)
+      when is_binary(link_id) and link_id != "" do
+    case Repo.get(Invoice, invoice_id) do
+      %Invoice{} = invoice -> cancel_stale(invoice, link_id, job)
+      nil -> :discard
+    end
+  end
+
   def process(%Oban.Job{args: %{"invoice_id" => invoice_id}} = job) do
     case Repo.get(Invoice, invoice_id) do
       %Invoice{status: "Cancelled", razorpay_payment_link_id: link_id} = invoice
@@ -57,6 +69,25 @@ defmodule QuantumBilling.Workers.PaymentLinkCancelWorker do
 
       {:error, {:refused, description}} ->
         warn_owner(invoice, description)
+        {:discard, description}
+
+      {:error, reason} ->
+        if job.attempt >= job.max_attempts, do: warn_owner(invoice, reason)
+        {:error, reason}
+    end
+  end
+
+  defp cancel_stale(invoice, link_id, job) do
+    case RazorpayClient.cancel_payment_link(link_id) do
+      :ok ->
+        Audit.log_event(:payment_link_cancelled, "Invoice", invoice.id,
+          details: %{"number" => invoice.invoice_number, "payment_link_id" => link_id}
+        )
+
+        :ok
+
+      # Already paid, expired or cancelled: nothing left to close.
+      {:error, {:refused, description}} ->
         {:discard, description}
 
       {:error, reason} ->

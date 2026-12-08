@@ -262,17 +262,41 @@ Invoice and payment-receipt emails are queued. A delivery ledger records queued,
 
 A public token gives access to the invoice page at `/p/:slug/:token` and its PDF at `/p/:slug/:token/pdf`. The link resolves the business by slug independently of the recipient's sign-in state. Legacy `/pay/:token` and `/pay/:token/pdf` links resolve business 1. The recipient can read the invoice and start payment without creating an account. Treat a public link as access to that document: anyone who possesses the link can use it. The token has no implemented time-based expiry field. A binned invoice is excluded from public lookup, and unknown business slugs do not resolve another firm's invoice.
 
+### Payments and the balance due
+
+Each invoice keeps a ledger of the payments received against it: an advance, instalments, the balance, or tax the client withheld at source. Record one from the invoice page (Actions → Record Payment, or the Payments panel) with its amount, the day it was received, the method (bank transfer, UPI, cash, cheque, TDS or other), a reference such as a UTR, cheque or Form 16A certificate number, and a note. Razorpay payments record themselves.
+
+The **balance due** is the grand total, plus debit notes, less credit notes and the payments received, never below zero. It decides the status:
+
+| After a payment or note | Status |
+| --- | --- |
+| Something paid, something still due | Partially Paid |
+| Nothing due, and money was received | Paid |
+| Nothing due, and nothing was received (credit notes cover it) | Credited |
+| Due again with nothing received (a payment removed, a debit note) | E-Invoice Generated if it has an IRN, else Draft |
+
+So two payments of ₹6,000 and ₹4,000 move a ₹10,000 invoice from Draft to Partially Paid to Paid, and a ₹10,000 invoice with a ₹1,000 credit note is Paid once ₹9,000 has arrived. A debit note on a paid invoice makes it Partially Paid. Registering a partly paid invoice with the IRP keeps it Partially Paid; its IRN is stored as usual.
+
+- **Limits.** A payment can be at most the balance due plus 5%, the tolerance for a gateway fee the customer bore. Cancelled and credited invoices take no payments, and one with nothing due refuses another.
+- **At the same time.** Recording a payment locks the invoice row, so two payments arriving together can't both see the same balance; the second is checked against what the first left.
+- **Mistakes.** A payment can be removed from the invoice page. The balance and status are worked out again and the audit log records the removal.
+- **Cancelling.** An invoice with payments can't be cancelled; raise a credit note instead.
+- **What the client sees.** Each payment sends a receipt with the invoice attached, which prints Amount Paid and Balance Due under the total. The public page shows what was paid and asks for the balance, and so do its UPI QR and payment link.
+- **Receivables.** Client balances and the dashboard's outstanding figure use each invoice's balance due. An invoice paid over its total (a customer who bore the gateway fee) adds nothing to a client's balance, rather than credit.
+
+Invoices marked Paid before the ledger existed were given one payment for their grand total, dated the day they were last changed, so their balance due is 0. A backup file from before the ledger restores the same way.
+
 ### Razorpay and direct UPI
 
 Online payment is offered for INR invoices only. An invoice in another currency shows "Online payment not available for AED" (or its currency) instead of a Razorpay link or UPI QR code.
 
-Razorpay payment links request the full invoice amount with partial payments disabled. Credentials are read from the organization's saved settings first, then the environment. Development/test can allow simulated payment links; a simulated URL does not prove a payment can be collected. Production missing-key and request failures return an error instead of inventing a successful live link.
+Razorpay payment links request the balance due, with Razorpay's own partial payments disabled. A later link for a balance has a reference id of its own, as Razorpay wants each unique; the webhook finds the invoice by the invoice number in the link's notes. Once a payment is recorded some other way, an open link asks for too much, so it is cancelled in the background and a new one can be made for the balance. Credentials are read from the organization's saved settings first, then the environment. Development/test can allow simulated payment links; a simulated URL does not prove a payment can be collected. Production missing-key and request failures return an error instead of inventing a successful live link.
 
-Direct UPI QR codes use the configured business UPI VPA, payee name, invoice reference, and amount. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
+Direct UPI QR codes use the configured business UPI VPA, payee name, invoice reference, and the balance due. Without a configured VPA, a payment QR is not drawn. A scanned QR by itself does not mark the invoice paid; the application needs a verified provider webhook or an explicit reconciliation operation.
 
-The Razorpay webhook checks a signature over the raw request body, applies source rate limits, deduplicates provider events, and checks invoice currency/amount before marking an invoice Paid. Payment-link events also check the link identifier where one was issued. The amount check accepts a payment from the invoice total up to 5% over it, which covers a gateway fee the customer pays; anything outside that is rejected, audited and raised to the owner. It does not maintain a partial-payment balance or allocate an overpayment account. Configure a business callback at `/api/webhooks/razorpay/:slug`; the legacy `/api/webhooks/razorpay` path resolves business 1. This selects that business's webhook ledger and invoice numbering independently of browser sessions. Signature verification uses that business's own Razorpay webhook secret from Settings → Integrations, so one business cannot sign deliveries for another; business 1 alone falls back to the deployment's `RAZORPAY_WEBHOOK_SECRET` while it has none.
+The Razorpay webhook checks a signature over the raw request body, applies source rate limits, deduplicates provider events, and checks invoice currency/amount before recording the payment. Payment-link events also check the link identifier where one was issued. The amount check accepts a payment from the balance due up to 5% over it, which covers a gateway fee the customer pays; anything outside that, or a new payment for an invoice with nothing due, is rejected, audited and raised to the owner to refund. A payment id already in the ledger is recorded once, however often it is delivered. It does not allocate an overpayment to another invoice. Configure a business callback at `/api/webhooks/razorpay/:slug`; the legacy `/api/webhooks/razorpay` path resolves business 1. This selects that business's webhook ledger and invoice numbering independently of browser sessions. Signature verification uses that business's own Razorpay webhook secret from Settings → Integrations, so one business cannot sign deliveries for another; business 1 alone falls back to the deployment's `RAZORPAY_WEBHOOK_SECRET` while it has none.
 
-Successful reconciliation saves the payment reference, updates open screens, records an audit event, produces a notification, queues a receipt when a client email exists, and emits the configured `invoice.paid` webhook. Repeated reconciliation of an already Paid invoice does not send another receipt. Payments for binned invoices are still looked up so received money is not discarded merely because the document left the active list.
+Each recorded payment, by hand, through the API or from Razorpay, updates open screens, records an audit event, produces a notification, queues a receipt when a client email exists, and emits `invoice.payment_recorded`. `invoice.paid` follows when the balance reaches 0. A redelivered gateway payment does not send another receipt. Payments for binned invoices are still looked up so received money is not discarded merely because the document left the active list.
 
 ## 8. E-invoice registration and exports
 
@@ -409,7 +433,7 @@ The Bin at `/bin` brings together deleted invoices, quotations, clients, e-way b
 
 Restoration can fail when a business identity was reused: another client may now hold the same GSTIN, or an invoice may have acquired another live e-way bill. Permanent deletion is only offered for records already in the Bin. Purging an invoice cascades its related invoice items, notes, and e-way bills; referenced templates and clients linked to credit notes have additional restrictions.
 
-Backup export writes versioned JSON (version 3.3) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from), e-way bills/Part-B history, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
+Backup export writes versioned JSON (version 3.3) containing organization data with the tax regime and quotation validity, custom field definitions, VAT rates, clients, templates, quotations/items, invoices/items (with the quotation each was converted from) and their payments, e-way bills/Part-B history, recurring profiles, notes, compliance tasks, returns marked filed, and audit entries, with each record's custom field values. It retains Bin state and stored document values. Older backup files still restore; their records come back as GST with no custom field values, and a file from before 3.3 restores with no quotations. A restored quotation keeps its number, Bin state and client link, so a link already emailed keeps working. Restore replaces those business records in a transaction and resynchronizes identifiers; it is a replacement operation, not a merge or import of a few customers.
 
 Credential values are omitted from the backup file. Accounts, authentication sessions, and two-factor enrollment are not exported/restored. Notifications, mail/webhook ledgers, Oban jobs, and logo file bytes are also outside the business JSON. Preserve the deployment database and upload storage separately when a complete installation recovery is required. Reconfigure credentials and verify logo availability after moving data to a new environment.
 
@@ -442,7 +466,7 @@ The main boundaries to account for during acceptance testing are:
 - Recurring profiles substitute a fixed default line for absent/invalid items; profiles need explicit review before use with real customers.
 - Credit and debit notes raised before the note series existed keep their original numbers, such as `CN-INV-0001-5762`. These are often longer than 16 characters, so the GST portal rejects them, and they are left unchanged because they are part of the record already issued. Their note date was set from when they were saved, converted to IST. A business that reported such notes should correct them with its accountant, in the next GSTR-1 or by amendment.
 - A business whose stored invoice prefix already makes numbers longer than 16 characters can keep raising invoices, but must shorten the prefix or padding before Settings → Invoice will save again. Credit and debit notes are refused until their series fits.
-- Receivables track whole invoice Paid/unpaid state plus notes, rather than partial payments, refunds, settlement fees, or allocation of overpayments.
+- Receivables track each invoice's payments and notes, but not refunds, settlement fees, or allocation of an overpayment to another invoice. A payment is removed by hand; there is no refund record.
 - Role restrictions are not field-level permissions; backup restoration requires the access check called out above.
 - Business JSON is a selective data backup and does not contain the whole deployed installation.
 

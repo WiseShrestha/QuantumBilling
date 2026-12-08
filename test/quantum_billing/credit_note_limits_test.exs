@@ -32,8 +32,16 @@ defmodule QuantumBilling.CreditNoteLimitsTest do
         },
         attrs
       )
+      |> paid_in_full()
     )
   end
+
+  # A paid invoice has its payments recorded, as the ledger's migration does
+  # for every invoice paid before it.
+  defp paid_in_full(%Invoice{status: "Paid", amount_paid: 0} = invoice),
+    do: %{invoice | amount_paid: invoice.grand_total}
+
+  defp paid_in_full(invoice), do: invoice
 
   defp credit(invoice, rupees, type \\ "Credit") do
     CreditNotes.create_credit_note_for_invoice(invoice, %{
