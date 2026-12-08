@@ -8,6 +8,7 @@ defmodule QuantumBilling.Reports do
 
   import Ecto.Query, warn: false
 
+  alias QuantumBilling.Clock
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Repo
 
@@ -274,23 +275,23 @@ defmodule QuantumBilling.Reports do
   def range_bounds("All Time", _today), do: {nil, nil}
 
   def range_bounds("This Month", today) do
-    today = today || Date.utc_today()
+    today = today || Clock.today()
     {Date.beginning_of_month(today), Date.end_of_month(today)}
   end
 
   def range_bounds("Last Month", today) do
-    previous = (today || Date.utc_today()) |> Date.beginning_of_month() |> Date.add(-1)
+    previous = (today || Clock.today()) |> Date.beginning_of_month() |> Date.add(-1)
     {Date.beginning_of_month(previous), Date.end_of_month(previous)}
   end
 
   def range_bounds("This Quarter", today) do
-    today = today || Date.utc_today()
+    today = today || Clock.today()
     from = Date.new!(today.year, div(today.month - 1, 3) * 3 + 1, 1)
     {from, from |> Date.add(62) |> Date.end_of_month()}
   end
 
   def range_bounds("This Year", today) do
-    today = today || Date.utc_today()
+    today = today || Clock.today()
     {Date.new!(today.year, 1, 1), Date.new!(today.year, 12, 31)}
   end
 

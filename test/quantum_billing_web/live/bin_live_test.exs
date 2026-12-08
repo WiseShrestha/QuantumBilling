@@ -81,7 +81,7 @@ defmodule QuantumBillingWeb.BinLiveTest do
         "client_id" => client_fixture().id,
         "title" => title,
         "frequency" => "Monthly",
-        "next_run_date" => Date.to_iso8601(Date.utc_today())
+        "next_run_date" => Date.to_iso8601(QuantumBilling.Clock.today())
       })
 
     {:ok, profile} = Recurring.delete_profile(profile)
@@ -594,7 +594,7 @@ defmodule QuantumBillingWeb.BinLiveTest do
       invoice =
         Repo.insert!(%Invoice{
           invoice_number: "INV-#{System.unique_integer([:positive])}",
-          invoice_date: Date.utc_today(),
+          invoice_date: QuantumBilling.Clock.today(),
           place_of_supply: "Maharashtra (27)",
           company_state: "Maharashtra (27)",
           client_id: client.id,

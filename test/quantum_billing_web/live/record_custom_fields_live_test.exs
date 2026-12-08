@@ -132,7 +132,7 @@ defmodule QuantumBillingWeb.RecordCustomFieldsLiveTest do
         "title" => "Gold retainer",
         "client_id" => to_string(client.id),
         "frequency" => "Monthly",
-        "next_run_date" => Date.to_iso8601(Date.utc_today()),
+        "next_run_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
         "custom_fields" => %{"plan" => choice_id(profile_plan, "Gold")}
       }
     })

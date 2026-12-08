@@ -75,7 +75,7 @@ Settings are divided into independently saved sections. A change in one section 
 | Section | Business information maintained |
 | --- | --- |
 | Company profile | Read-only summary of the business: logo, names, GSTIN/PAN/state, address and contacts, financial year, currency and team size, with links to the sections that edit them. `/settings` opens here. |
-| General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. |
+| General | Company/trade name, address, city, PIN, phone, contact email, GSTIN, PAN, state, currency, financial year, time zone, and date format. See [Dates and time zones](#dates-and-time-zones). |
 | Invoice | Number prefix, next number, number padding, default due days, default terms, and the bank details (account name, bank, account number, IFSC, branch) printed by a design's Payment details block. |
 | E-Way Bill | Default transport mode, transporter identifier, value threshold, and an auto-generate preference. Hidden for a VAT business. |
 | Tax | The tax regime (India GST or VAT). Under GST: the default line GST rate and flags for cess, composition scheme, and TDS. Under VAT: VAT number and country, whether prices include VAT, whole-unit rounding, and the VAT rates table. Staff can read this section; only owners change the regime and rates. |
@@ -131,6 +131,14 @@ A field has a label, a type, optional help text, and a "required" switch. The ty
 Staff fill the fields in on the client, invoice, credit note, e-way bill and recurring-profile forms; line fields appear on each invoice line. Client and invoice pages show the values in a Details card, and the sales register CSV and e-way bill CSV add one column per field. A recurring profile's values carry over to each generated invoice when the invoice has a field with the same key and type.
 
 Fields can be reordered at any time. A field's type can be changed freely until some record holds a value; after that only text ↔ long text and single → multiple choice are allowed. Renaming a choice keeps the values that use it. Archiving a field hides it everywhere but keeps its values, so issued invoices still show them, and it can be restored. A field can be deleted only when no record holds a value for it. Every change to a field is written to the audit trail.
+
+### Dates and time zones
+
+Business dates follow the business's time zone, not the server's UTC clock: the date a new invoice, quotation or note starts with, "this month" on the dashboard and in reports, when a return falls due or is overdue, and when a recurring profile bills. A business in India is on IST, so an invoice raised at 00:30 IST on 1 April is dated 1 April and belongs to the new financial year.
+
+The time zone is chosen at Settings → General. India is the default; a business on VAT can pick its own country's zone (the Gulf states, the United Kingdom and the European Union member states), and the zone follows daylight saving where the country keeps it. When a business still on India's zone switches to VAT, choosing its VAT country moves it to that country's zone; a zone chosen by hand is left alone.
+
+E-way bills always run on Indian time, whatever the business's zone, because the e-way bill system and Rule 138(10) do: a bill's date and its validity, which ends at midnight in India, are worked out in IST, and a bill shows as Expired once that moment has passed in India.
 
 ## 5. Client directory
 

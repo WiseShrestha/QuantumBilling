@@ -26,8 +26,6 @@ defmodule QuantumBilling.Settings.Organization do
     "YYYY-MM-DD"
   ]
 
-  @timezones ["Asia/Kolkata"]
-
   @languages ["en"]
 
   @rows_per_page [10, 25, 50, 100]
@@ -200,7 +198,7 @@ defmodule QuantumBilling.Settings.Organization do
     |> validate_inclusion(:currency, @currencies)
     |> validate_currency_regime(:currency)
     |> validate_inclusion(:date_format, @date_formats)
-    |> validate_inclusion(:timezone, @timezones)
+    |> validate_inclusion(:timezone, QuantumBilling.TimeZones.zones())
   end
 
   def changeset(organization, attrs, :invoice) do
@@ -248,6 +246,7 @@ defmodule QuantumBilling.Settings.Organization do
     |> validate_inclusion(:tax_regime, Tax.regime_codes())
     |> validate_currency_regime(:tax_regime)
     |> validate_vat()
+    |> put_vat_country_zone()
   end
 
   def changeset(organization, attrs, :notifications) do
@@ -474,6 +473,19 @@ defmodule QuantumBilling.Settings.Organization do
     end
   end
 
+  # Choosing a VAT country moves a business still on the default zone (India)
+  # to that country's zone. A zone the owner chose is left alone.
+  defp put_vat_country_zone(changeset) do
+    zone = QuantumBilling.TimeZones.for_country(get_change(changeset, :vat_country))
+
+    if changeset.valid? and get_field(changeset, :tax_regime) == "vat" and zone != nil and
+         get_field(changeset, :timezone) in [nil, QuantumBilling.TimeZones.default()] do
+      put_change(changeset, :timezone, zone)
+    else
+      changeset
+    end
+  end
+
   # Three-decimal currencies (KWD, BHD, OMR) bill under VAT only: GST
   # e-invoices, e-way bills and returns are in rupees and paise.
   defp validate_currency_regime(changeset, field) do
@@ -528,7 +540,8 @@ defmodule QuantumBilling.Settings.Organization do
   end
 
   def date_formats, do: @date_formats
-  def timezones, do: @timezones
+  @doc "Time zones for the settings select, as `{label, zone}`."
+  def timezones, do: QuantumBilling.TimeZones.options()
   def languages, do: @languages
   def rows_per_page_options, do: @rows_per_page
 end

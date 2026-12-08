@@ -62,6 +62,7 @@ Req's resolved transport includes `finch 0.23.0` and `mint 1.10.0`. Application 
 | --- | --- | --- |
 | `pbkdf2_elixir` | `~> 2.0` / `2.3.1` | Salted password hashes and recovery-code hashes. |
 | `nimble_totp` | `~> 1.0` / `1.0.0` | Time-based one-time password generation/validation and authenticator URIs. |
+| `tz` | `~> 0.28` / `0.28.4` | IANA time zone database for `DateTime.shift_zone/2`, so business dates follow each business's zone, daylight saving included. Configured as `:elixir, :time_zone_database`. |
 | `eqrcode` | `~> 0.2` / `0.2.1` | Local QR generation for TOTP enrolment and payment QR output. |
 | Erlang `:crypto` | Supplied by OTP | Random tokens, hashes, HMAC and AES-256-GCM encrypted field envelopes. |
 | Plug / Plug.Crypto | Transitive `plug 1.20.3`, `plug_crypto 2.2.0` | Sessions, CSRF, secure comparison and web middleware. |

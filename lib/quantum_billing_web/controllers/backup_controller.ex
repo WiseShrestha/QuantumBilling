@@ -5,9 +5,10 @@ defmodule QuantumBillingWeb.BackupController do
   plug QuantumBillingWeb.Plugs.RecordExport, :backup when action in [:download]
 
   alias QuantumBilling.Backup
+  alias QuantumBilling.Clock
 
   def download(conn, _params) do
-    filename = "quantumbilling-backup-#{Date.utc_today()}.json"
+    filename = "quantumbilling-backup-#{Clock.today()}.json"
 
     QuantumBilling.Audit.log_event(:backup_downloaded, "Backup", nil,
       label: filename,

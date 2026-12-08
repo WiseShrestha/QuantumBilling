@@ -85,7 +85,7 @@ defmodule QuantumBilling.ReportsTest do
 
     test "filters by date range" do
       insert_invoice(%{invoice_number: "INV-OLD", invoice_date: ~D[2020-05-05]})
-      insert_invoice(%{invoice_number: "INV-NEW", invoice_date: Date.utc_today()})
+      insert_invoice(%{invoice_number: "INV-NEW", invoice_date: QuantumBilling.Clock.today()})
 
       assert numbers(%{@all | date_range: "This Year"}) == ["INV-NEW"]
       assert numbers(@all) == ["INV-OLD", "INV-NEW"]
@@ -200,7 +200,7 @@ defmodule QuantumBilling.ReportsTest do
 
     test "defaults to today when no day is given" do
       {from, to} = Reports.range_bounds("This Month")
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
 
       assert from == Date.beginning_of_month(today)
       assert to == Date.end_of_month(today)

@@ -21,7 +21,7 @@ defmodule QuantumBilling.BinTest do
   defp invoice_fixture(attrs \\ %{}) do
     defaults = %{
       invoice_number: "INV-#{System.unique_integer([:positive])}",
-      invoice_date: Date.utc_today(),
+      invoice_date: QuantumBilling.Clock.today(),
       place_of_supply: "Maharashtra (27)",
       company_state: "Maharashtra (27)",
       client_name: "Delta Retailers",
@@ -183,7 +183,7 @@ defmodule QuantumBilling.BinTest do
       invoice_fixture(%{invoice_number: "KEPT-1"})
       binned(invoice_fixture(%{invoice_number: "BINNED-1"}))
 
-      period = period(Date.utc_today())
+      period = period(QuantumBilling.Clock.today())
 
       assert {:ok, json} = GSTNExporter.generate_gstr1_json(period)
       assert for(party <- json["b2b"], inv <- party["inv"], do: inv["inum"]) == ["KEPT-1"]
@@ -193,7 +193,7 @@ defmodule QuantumBilling.BinTest do
       gone = invoice_with_client_fixture()
       credit_note_fixture(gone)
 
-      period = period(Date.utc_today())
+      period = period(QuantumBilling.Clock.today())
 
       assert {:ok, %{"cdnr" => [_party]}} = GSTNExporter.generate_gstr1_json(period)
 

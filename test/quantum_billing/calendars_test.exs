@@ -31,7 +31,7 @@ defmodule QuantumBilling.CalendarsTest do
         scope,
         "task",
         Map.merge(
-          %{"title" => "Renew licence", "due_date" => Date.add(Date.utc_today(), 10)},
+          %{"title" => "Renew licence", "due_date" => Date.add(QuantumBilling.Clock.today(), 10)},
           attrs
         )
       )
@@ -261,7 +261,7 @@ defmodule QuantumBilling.CalendarsTest do
     end
 
     test "GST returns appear from today on, once each, with the chosen lead", %{scope: scope} do
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
 
       items =
         Repo.with_business(scope.business, fn ->
@@ -282,7 +282,7 @@ defmodule QuantumBilling.CalendarsTest do
     end
 
     test "a return marked filed leaves the calendar", %{scope: scope} do
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
 
       Repo.with_business(scope.business, fn ->
         {:ok, _organization} =

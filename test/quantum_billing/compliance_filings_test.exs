@@ -20,7 +20,7 @@ defmodule QuantumBilling.ComplianceFilingsTest do
     scope = %{Scope.for_user(user_fixture()) | business: Repo.business()}
 
     {_from, last_year_end} =
-      Compliance.financial_year(Compliance.shift_months(Date.utc_today(), -12))
+      Compliance.financial_year(Compliance.shift_months(QuantumBilling.Clock.today(), -12))
 
     april_gstr1 =
       last_year_end
@@ -89,7 +89,7 @@ defmodule QuantumBilling.ComplianceFilingsTest do
     end
 
     test "refuses a date after today", %{scope: scope, return: return} do
-      tomorrow = Date.add(Date.utc_today(), 2)
+      tomorrow = Date.add(QuantumBilling.Clock.today(), 2)
 
       assert {:error, changeset} =
                Compliance.mark_filed(scope, return.type, return.period_key, %{

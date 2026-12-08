@@ -16,6 +16,7 @@ defmodule QuantumBillingWeb.BinLive do
 
   alias QuantumBilling.Clients
   alias QuantumBilling.Clients.Client
+  alias QuantumBilling.Clock
   alias QuantumBilling.EWayBills
   alias QuantumBilling.EWayBills.EWayBill
   alias QuantumBilling.Invoices
@@ -444,7 +445,7 @@ defmodule QuantumBillingWeb.BinLive do
 
   @doc false
   # "Deleted today", "Deleted yesterday", "Deleted 3 days ago"; a date past a month.
-  def relative_deleted(%DateTime{} = deleted_at, today \\ Date.utc_today()) do
+  def relative_deleted(%DateTime{} = deleted_at, today \\ Clock.today()) do
     case Date.diff(today, DateTime.to_date(deleted_at)) do
       days when days <= 0 -> "Deleted today"
       1 -> "Deleted yesterday"

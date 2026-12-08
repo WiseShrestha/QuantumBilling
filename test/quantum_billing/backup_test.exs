@@ -469,7 +469,7 @@ defmodule QuantumBilling.BackupTest do
         Recurring.create_profile(%{
           title: "Monthly Retainer",
           frequency: "Monthly",
-          next_run_date: Date.utc_today(),
+          next_run_date: QuantumBilling.Clock.today(),
           client_id: client.id,
           auto_send_email: false
         })

@@ -83,7 +83,7 @@ defmodule QuantumBilling.ThreeDecimalCurrencyTest do
     Map.merge(
       %{
         "invoice_type" => "Tax Invoice",
-        "invoice_date" => Date.to_iso8601(Date.utc_today()),
+        "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
         "client_name" => "Gulf Trading LLC",
         "items" => %{"0" => line("12.345")}
       },
@@ -351,7 +351,7 @@ defmodule QuantumBilling.ThreeDecimalCurrencyTest do
       assert {:error, changeset} =
                Invoices.create_invoice(%{
                  "invoice_type" => "Tax Invoice",
-                 "invoice_date" => Date.to_iso8601(Date.utc_today()),
+                 "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
                  "client_name" => "Acme",
                  "place_of_supply" => "Maharashtra (27)",
                  "currency" => "KWD",

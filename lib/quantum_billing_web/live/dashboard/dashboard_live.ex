@@ -7,6 +7,7 @@ defmodule QuantumBillingWeb.DashboardLive do
 
   import QuantumBillingWeb.DashboardComponents
 
+  alias QuantumBilling.Clock
   alias QuantumBilling.Compliance
   alias QuantumBilling.Invoices
   alias QuantumBilling.Reports
@@ -30,7 +31,7 @@ defmodule QuantumBillingWeb.DashboardLive do
   end
 
   defp assign_dashboard(socket) do
-    today = Date.utc_today()
+    today = Clock.today()
     totals = Invoices.totals()
     month = Invoices.month_totals(today)
     status_counts = Invoices.status_counts()

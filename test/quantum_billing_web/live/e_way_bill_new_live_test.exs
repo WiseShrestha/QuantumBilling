@@ -161,7 +161,7 @@ defmodule QuantumBillingWeb.EWayBillNewLiveTest do
     assert bill.vehicle_number == "MH01AB1234"
     assert bill.status == "Active"
     # One day per 200 km, so 150 km expires at the end of tomorrow.
-    assert NaiveDateTime.to_date(bill.valid_until) == Date.add(Date.utc_today(), 1)
+    assert NaiveDateTime.to_date(bill.valid_until) == Date.add(QuantumBilling.Clock.today(), 1)
   end
 
   test "a document number no invoice carries is a form error", %{conn: conn} do

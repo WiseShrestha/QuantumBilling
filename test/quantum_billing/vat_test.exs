@@ -73,7 +73,7 @@ defmodule QuantumBilling.VATTest do
     Map.merge(
       %{
         "invoice_type" => "Tax Invoice",
-        "invoice_date" => Date.to_iso8601(Date.utc_today()),
+        "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
         "client_name" => "Gulf Trading LLC",
         "items" => items
       },
@@ -318,7 +318,7 @@ defmodule QuantumBilling.VATTest do
       {:ok, gst} =
         Invoices.create_invoice(%{
           "invoice_type" => "Tax Invoice",
-          "invoice_date" => Date.to_iso8601(Date.utc_today()),
+          "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
           "place_of_supply" => "Maharashtra (27)",
           "client_name" => "V2V Technologies",
           "items" => %{

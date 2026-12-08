@@ -8,7 +8,7 @@ defmodule QuantumBilling.DashboardFiguresTest do
     Repo.insert!(
       struct(
         %Invoice{
-          invoice_date: Date.utc_today(),
+          invoice_date: QuantumBilling.Clock.today(),
           place_of_supply: "Maharashtra",
           company_state: "Maharashtra",
           client_name: "Acme Corp",
@@ -27,7 +27,7 @@ defmodule QuantumBilling.DashboardFiguresTest do
 
   describe "month_totals/1" do
     test "adds up the tax charged on this month's invoices" do
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
 
       insert_invoice(%{invoice_number: "INV-A", invoice_date: today})
 
@@ -50,7 +50,7 @@ defmodule QuantumBilling.DashboardFiguresTest do
     end
 
     test "leaves out other months and cancelled invoices" do
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
       last_month = today |> Date.beginning_of_month() |> Date.add(-1)
 
       insert_invoice(%{invoice_number: "INV-OLD", invoice_date: last_month})

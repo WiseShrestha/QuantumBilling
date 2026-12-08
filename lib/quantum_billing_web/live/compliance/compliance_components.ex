@@ -12,6 +12,7 @@ defmodule QuantumBillingWeb.ComplianceComponents do
     only: [action_button_class: 0, secondary_button_class: 0]
 
   alias Phoenix.LiveView.JS
+  alias QuantumBilling.Clock
   alias QuantumBilling.Compliance
   alias QuantumBillingWeb.Format
 
@@ -331,7 +332,7 @@ defmodule QuantumBillingWeb.ComplianceComponents do
             field={@filing_form[:filed_on]}
             type="date"
             label="Filed on"
-            max={Date.to_iso8601(Date.utc_today())}
+            max={Date.to_iso8601(Clock.today())}
             required
           />
           <.input

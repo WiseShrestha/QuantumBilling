@@ -101,7 +101,7 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
         })
 
       QuantumBilling.ApiFixtures.invoice_fixture(%{
-        invoice_date: Date.utc_today(),
+        invoice_date: QuantumBilling.Clock.today(),
         status: "Sent",
         custom_fields: %{"deposit" => 125_050}
       })

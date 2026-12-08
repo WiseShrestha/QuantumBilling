@@ -49,7 +49,7 @@ defmodule QuantumBilling.ClientBinTest do
   defp invoice_fixture(client) do
     Repo.insert!(%Invoice{
       invoice_number: "INV-#{System.unique_integer([:positive])}",
-      invoice_date: Date.utc_today(),
+      invoice_date: QuantumBilling.Clock.today(),
       place_of_supply: "Maharashtra (27)",
       company_state: "Maharashtra (27)",
       client_id: client.id,
@@ -66,7 +66,7 @@ defmodule QuantumBilling.ClientBinTest do
       Recurring.create_profile(%{
         title: "Monthly Retainer",
         frequency: "Monthly",
-        next_run_date: Date.utc_today(),
+        next_run_date: QuantumBilling.Clock.today(),
         client_id: client.id,
         auto_send_email: false
       })
@@ -201,7 +201,7 @@ defmodule QuantumBilling.ClientBinTest do
           title: "Orphan",
           frequency: "Monthly",
           status: "Active",
-          next_run_date: Date.utc_today()
+          next_run_date: QuantumBilling.Clock.today()
         })
 
       assert Enum.map(Recurring.due_profiles(), & &1.id) == [profile.id]

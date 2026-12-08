@@ -65,8 +65,8 @@ defmodule QuantumBilling.EWayBillsTest do
       short = bill_fixture(nil, %{"distance_km" => "180"})
       long = bill_fixture(nil, %{"distance_km" => "620"})
 
-      assert NaiveDateTime.to_date(short.valid_until) == Date.add(Date.utc_today(), 1)
-      assert NaiveDateTime.to_date(long.valid_until) == Date.add(Date.utc_today(), 4)
+      assert NaiveDateTime.to_date(short.valid_until) == Date.add(QuantumBilling.Clock.today(), 1)
+      assert NaiveDateTime.to_date(long.valid_until) == Date.add(QuantumBilling.Clock.today(), 4)
       assert NaiveDateTime.to_time(short.valid_until) == ~T[23:59:59]
     end
 
@@ -233,6 +233,18 @@ defmodule QuantumBilling.EWayBillsTest do
 
       # Cancellation is stored, and outranks the clock.
       assert EWayBills.status(%{expired | status: "Cancelled"}) == "Cancelled"
+    end
+
+    # Validity is Indian wall-clock time; a bill that ran out a minute ago in
+    # India has expired even though it is still that date and earlier in UTC.
+    test "a bill is expired once its validity has passed in India" do
+      india_now = QuantumBilling.Clock.local_time(DateTime.utc_now(), "Asia/Kolkata")
+      bill = %EWayBill{status: "Active", valid_until: NaiveDateTime.add(india_now, -60)}
+
+      assert EWayBills.status(bill) == "Expired"
+
+      assert EWayBills.status(%{bill | valid_until: NaiveDateTime.add(india_now, 3_600)}) ==
+               "Active"
     end
   end
 

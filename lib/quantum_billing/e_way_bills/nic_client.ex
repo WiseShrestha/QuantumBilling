@@ -7,9 +7,13 @@ defmodule QuantumBilling.EWayBills.NICClient do
   an unreachable portal is an error, never a demo number.
   """
 
+  alias QuantumBilling.Clock
   alias QuantumBilling.EWayBills.EWayBill
   alias QuantumBilling.EWayBills.Validity
   alias QuantumBilling.Invoices.Invoice
+
+  # The e-way bill system and Rule 138(10) run on Indian time.
+  @portal_zone "Asia/Kolkata"
 
   @generate_path "/ewaybillapi/v1.03/gstr1/generate"
   @cancel_path "/ewaybillapi/v1.03/ewayapi/canewb"
@@ -178,7 +182,7 @@ defmodule QuantumBilling.EWayBills.NICClient do
   defp put_issue(attrs, ewb_number, distance) do
     attrs
     |> Map.put(:ewb_number, ewb_number)
-    |> Map.put(:ewb_date, Date.utc_today())
+    |> Map.put(:ewb_date, Clock.today(DateTime.utc_now(), @portal_zone))
     |> Map.put(:valid_until, validity(distance))
   end
 
@@ -186,9 +190,10 @@ defmodule QuantumBilling.EWayBills.NICClient do
     "1910" <> Enum.map_join(1..8, fn _ -> to_string(Enum.random(0..9)) end)
   end
 
-  # Rule 138(10).
+  # Rule 138(10): days end at midnight in India, not UTC.
   defp validity(distance) do
-    NaiveDateTime.utc_now()
+    DateTime.utc_now()
+    |> Clock.local_time(@portal_zone)
     |> Validity.valid_until(distance)
     |> NaiveDateTime.truncate(:second)
   end
@@ -212,7 +217,12 @@ defmodule QuantumBilling.EWayBills.NICClient do
 
   defp cancel_reason_code(_reason), do: "4"
 
-  defp now_string, do: NaiveDateTime.utc_now() |> NaiveDateTime.truncate(:second) |> to_string()
+  defp now_string do
+    DateTime.utc_now()
+    |> Clock.local_time(@portal_zone)
+    |> NaiveDateTime.truncate(:second)
+    |> to_string()
+  end
 
   defp stringify(params) do
     Map.new(params, fn {key, value} -> {to_string(key), value} end)

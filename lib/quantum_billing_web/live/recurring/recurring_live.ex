@@ -5,6 +5,7 @@ defmodule QuantumBillingWeb.RecurringLive do
   import QuantumBillingWeb.CustomFieldComponents, only: [custom_fields_section: 1]
 
   alias QuantumBilling.Clients
+  alias QuantumBilling.Clock
   alias QuantumBilling.CustomFields
   alias QuantumBilling.Recurring
 
@@ -317,7 +318,7 @@ defmodule QuantumBillingWeb.RecurringLive do
                 <.input
                   field={@form[:next_run_date]}
                   type="date"
-                  value={to_string(Date.utc_today())}
+                  value={to_string(Clock.today())}
                   required
                 />
               </div>

@@ -35,7 +35,7 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
             "client_id" => client.id,
             "title" => "Monthly retainer",
             "frequency" => "Monthly",
-            "next_run_date" => Date.to_iso8601(Date.utc_today())
+            "next_run_date" => Date.to_iso8601(QuantumBilling.Clock.today())
           },
           attrs
         )
@@ -67,7 +67,7 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
     for index <- 1..12 do
       profile(client, %{
         "title" => "Retainer #{String.pad_leading(to_string(index), 2, "0")}",
-        "next_run_date" => Date.to_iso8601(Date.add(Date.utc_today(), index))
+        "next_run_date" => Date.to_iso8601(Date.add(QuantumBilling.Clock.today(), index))
       })
     end
 
@@ -163,7 +163,7 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
           "title" => "New retainer",
           "client_id" => to_string(client.id),
           "frequency" => "Quarterly",
-          "next_run_date" => Date.to_iso8601(Date.utc_today())
+          "next_run_date" => Date.to_iso8601(QuantumBilling.Clock.today())
         }
       })
       |> render_submit()
@@ -194,7 +194,7 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
 
     test "does not show a profile twice when run dates collide" do
       client = client()
-      today = Date.to_iso8601(Date.utc_today())
+      today = Date.to_iso8601(QuantumBilling.Clock.today())
 
       for index <- 1..25 do
         profile(client, %{"title" => "Retainer #{index}", "next_run_date" => today})

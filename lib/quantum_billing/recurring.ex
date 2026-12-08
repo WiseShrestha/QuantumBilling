@@ -14,6 +14,7 @@ defmodule QuantumBilling.Recurring do
 
   alias Ecto.Multi
   alias QuantumBilling.Audit
+  alias QuantumBilling.Clock
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
@@ -187,7 +188,7 @@ defmodule QuantumBilling.Recurring do
     do: [label: profile.title, details: %{title: profile.title, frequency: profile.frequency}]
 
   @doc "Profiles due to bill on `date`. Profiles of binned clients are skipped."
-  def due_profiles(date \\ Date.utc_today()) do
+  def due_profiles(date \\ Clock.today()) do
     Repo.all(
       from p in RecurringProfile.kept(),
         left_join: c in assoc(p, :client),
@@ -199,7 +200,7 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc "Queues one billing job per due profile and returns the count."
-  def enqueue_due_profiles(date \\ Date.utc_today()) do
+  def enqueue_due_profiles(date \\ Clock.today()) do
     date
     |> due_profiles()
     |> Enum.reduce(0, fn profile, queued ->
@@ -220,7 +221,7 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc "Bills every due profile inline. For consoles and tests."
-  def process_due_profiles(date \\ Date.utc_today()) do
+  def process_due_profiles(date \\ Clock.today()) do
     date
     |> due_profiles()
     |> Enum.map(&process_profile(&1, date))
@@ -229,7 +230,7 @@ defmodule QuantumBilling.Recurring do
   @doc """
   Issues a profile's invoice and advances its schedule: `{:ok, inv}`, `{:skip, reason}` or `{:error, reason}`.
   """
-  def process_profile(profile, today \\ Date.utc_today())
+  def process_profile(profile, today \\ Clock.today())
 
   # Binned after the sweep queued it.
   def process_profile(%RecurringProfile{deleted_at: %DateTime{}}, _today) do

@@ -17,6 +17,7 @@ defmodule QuantumBilling.Calendars do
   alias QuantumBilling.Calendars.EventLink
   alias QuantumBilling.Calendars.GoogleClient
   alias QuantumBilling.Calendars.ICS
+  alias QuantumBilling.Clock
   alias QuantumBilling.Compliance
   alias QuantumBilling.Compliance.Task
   alias QuantumBilling.Repo
@@ -167,7 +168,7 @@ defmodule QuantumBilling.Calendars do
   @doc """
   Open, non-private tasks plus GST returns due from today, including last year's March returns.
   """
-  def items(%Date{} = today \\ Date.utc_today()) do
+  def items(%Date{} = today \\ Clock.today()) do
     task_items() ++ obligation_items(today)
   end
 
@@ -232,7 +233,7 @@ defmodule QuantumBilling.Calendars do
   @doc """
   Syncs every pushed calendar: `:ok` or `{:error, sentence}` for the first problem, after trying all.
   """
-  def sync_all(%Date{} = today \\ Date.utc_today()) do
+  def sync_all(%Date{} = today \\ Clock.today()) do
     from(c in Connection, where: c.provider in @push_providers)
     |> Repo.all()
     |> Enum.map(&sync(&1, today))
@@ -240,7 +241,7 @@ defmodule QuantumBilling.Calendars do
   end
 
   @doc "Syncs one connection and records how it went."
-  def sync(%Connection{} = connection, %Date{} = today \\ Date.utc_today()) do
+  def sync(%Connection{} = connection, %Date{} = today \\ Clock.today()) do
     result =
       with {:ok, client} <- open(connection) do
         items = items(today)

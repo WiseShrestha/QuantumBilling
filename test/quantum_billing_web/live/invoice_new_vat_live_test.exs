@@ -40,7 +40,7 @@ defmodule QuantumBillingWeb.InvoiceNewLive.VATTest do
     Map.merge(
       %{
         "invoice_type" => "Tax Invoice",
-        "invoice_date" => Date.to_iso8601(Date.utc_today()),
+        "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
         "client_name" => "Gulf Trading LLC",
         "client_tax_number" => "100200300400003",
         "items" => items

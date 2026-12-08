@@ -24,6 +24,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   import Ecto.Query, warn: false
 
+  alias QuantumBilling.Clock
   alias QuantumBilling.CreditNotes.CreditNote
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Invoices.InvoiceItem
@@ -64,7 +65,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   @doc """
   The period a return would normally be filed for today: the month just gone.
   """
-  def default_period(today \\ Date.utc_today()) do
+  def default_period(today \\ Clock.today()) do
     previous = today |> Date.beginning_of_month() |> Date.add(-1)
 
     String.pad_leading(to_string(previous.month), 2, "0") <> to_string(previous.year)
@@ -682,7 +683,7 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
   defp format_date(%Date{} = date), do: Calendar.strftime(date, "%d-%m-%Y")
   defp format_date(%DateTime{} = datetime), do: format_date(DateTime.to_date(datetime))
   defp format_date(%NaiveDateTime{} = naive), do: format_date(NaiveDateTime.to_date(naive))
-  defp format_date(_other), do: format_date(Date.utc_today())
+  defp format_date(_other), do: format_date(Clock.today())
 
   defp presence(value) when is_binary(value) do
     case String.trim(value) do

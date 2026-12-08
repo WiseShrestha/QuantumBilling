@@ -27,7 +27,7 @@ defmodule QuantumBillingWeb.ComplianceReminderOptionsTest do
   end
 
   # Far enough out that the reminder sent on save never fires by accident.
-  defp due, do: Date.add(Date.utc_today(), 40)
+  defp due, do: Date.add(QuantumBilling.Clock.today(), 40)
 
   defp attrs(overrides) do
     Map.merge(

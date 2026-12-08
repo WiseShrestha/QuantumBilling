@@ -12,6 +12,7 @@ defmodule QuantumBilling.Compliance do
   alias QuantumBilling.Accounts.Scope
   alias QuantumBilling.Audit
   alias QuantumBilling.Calendars
+  alias QuantumBilling.Clock
   alias QuantumBilling.Compliance.Filing
   alias QuantumBilling.Compliance.ReminderEmail
   alias QuantumBilling.Compliance.Task
@@ -19,9 +20,6 @@ defmodule QuantumBilling.Compliance do
   alias QuantumBilling.Repo
 
   @max_id 9_223_372_036_854_775_807
-
-  # Fixed offsets for the timezones on offer (none use daylight saving).
-  @utc_offsets %{"Asia/Kolkata" => 19_800}
 
   @monthly [
     {"GSTR-1", "Monthly Return", :returns, 11},
@@ -62,7 +60,7 @@ defmodule QuantumBilling.Compliance do
   `filings` is a map from `list_filings/0`; `nil` reads it from the database
   once for the whole list.
   """
-  def obligations(today \\ Date.utc_today(), filings \\ nil) do
+  def obligations(today \\ Clock.today(), filings \\ nil) do
     {fy_start, _fy_end} = financial_year(today)
     filings = filings || list_filings()
 
@@ -154,7 +152,7 @@ defmodule QuantumBilling.Compliance do
   No GSTIN, or a VAT business: none. Composition: CMP-08 and annual returns.
   Regular: GSTR-1, GSTR-3B and annual returns.
   """
-  def tracked_obligations(today \\ Date.utc_today(), registration \\ nil, filings \\ nil) do
+  def tracked_obligations(today \\ Clock.today(), registration \\ nil, filings \\ nil) do
     if registered?(registration) do
       composition? = composition_scheme?(registration)
 
@@ -212,7 +210,7 @@ defmodule QuantumBilling.Compliance do
 
   Each has `days_until`, negative once overdue.
   """
-  def upcoming(obligations, today \\ Date.utc_today(), limit \\ 5) do
+  def upcoming(obligations, today \\ Clock.today(), limit \\ 5) do
     obligations
     |> Enum.reject(&(&1.status in ["Filed", "Done"]))
     |> Enum.map(&Map.put(&1, :days_until, Date.diff(&1.due_date, today)))
@@ -607,27 +605,13 @@ defmodule QuantumBilling.Compliance do
 
   def document_number_valid?(_number), do: false
 
-  @doc "Today's date where the business is, at `now`."
-  def local_date(%DateTime{} = now \\ DateTime.utc_now(), timezone \\ nil) do
-    now |> local_time(timezone) |> NaiveDateTime.to_date()
-  end
+  @doc "Today's date where the business is, at `now`. See `QuantumBilling.Clock`."
+  defdelegate local_date(now \\ DateTime.utc_now(), timezone \\ nil),
+    to: QuantumBilling.Clock,
+    as: :today
 
-  @doc "`now` as wall-clock time where the business is."
-  def local_time(%DateTime{} = now, timezone \\ nil) do
-    timezone = timezone || organization_timezone()
-    offset = Map.get(@utc_offsets, timezone, 0)
-
-    now
-    |> DateTime.add(offset, :second)
-    |> DateTime.to_naive()
-  end
-
-  defp organization_timezone do
-    case QuantumBilling.Settings.get_organization() do
-      %{timezone: timezone} when is_binary(timezone) -> timezone
-      _none -> nil
-    end
-  end
+  @doc "`now` as wall-clock time where the business is. See `QuantumBilling.Clock`."
+  defdelegate local_time(now, timezone \\ nil), to: QuantumBilling.Clock
 
   defp remind_tasks(today, time) do
     Task

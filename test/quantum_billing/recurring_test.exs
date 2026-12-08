@@ -26,7 +26,7 @@ defmodule QuantumBilling.RecurringTest do
     attrs = %{
       title: "Monthly Support Retainer",
       frequency: "Monthly",
-      next_run_date: Date.utc_today(),
+      next_run_date: QuantumBilling.Clock.today(),
       client_id: client.id
     }
 
@@ -40,7 +40,7 @@ defmodule QuantumBilling.RecurringTest do
 
   test "process_due_profiles/0 generates invoices for due profiles and advances next_run_date" do
     client = create_client()
-    today = Date.utc_today()
+    today = QuantumBilling.Clock.today()
 
     {:ok, profile} =
       Recurring.create_profile(%{

@@ -215,6 +215,8 @@ Cron is inserted by the Oban leader. Schedules in the source are UTC; the corres
 | Audit/ledger retention | `0 2 * * *` | 02:00 daily | 07:30 daily |
 | Compliance reminders | `30 2 * * *` | 02:30 daily | 08:00 daily |
 
+Each business job works out "today" in that business's own time zone (`QuantumBilling.Clock.today/0`). Every zone a business can choose (`QuantumBilling.TimeZones`) is between UTC and UTC+8, so these runs always fall after local midnight and act on the business's own date; `test/quantum_billing/clock_test.exs` checks this for every zone in January and July. Adding a zone west of UTC, or further east than UTC+8, needs the schedule reviewed first.
+
 Other plugins prune completed jobs after seven days, rescue jobs left executing for 30 minutes, and reindex Oban weekly. Tests use Oban inline mode. The three cron entries are sweeps: Oban inserts each with no business, and the worker queues one copy per active business, so a failure in one business is retried without repeating the others. The recurring sweep then fans out again, one job per due profile, each carrying the same business.
 
 ## Documents, files and exports

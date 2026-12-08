@@ -17,7 +17,7 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
       struct(
         %Invoice{
           invoice_number: "INV-#{System.unique_integer([:positive])}",
-          invoice_date: Date.utc_today(),
+          invoice_date: QuantumBilling.Clock.today(),
           place_of_supply: "Maharashtra",
           company_state: "Maharashtra",
           client_name: "Acme Corp",

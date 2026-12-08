@@ -192,7 +192,7 @@ defmodule QuantumBillingWeb.SecurityHeadersTest do
         QuantumBilling.Invoices.create_invoice(%{
           "client_id" => client.id,
           "client_name" => client.name,
-          "invoice_date" => Date.to_iso8601(Date.utc_today()),
+          "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
           "place_of_supply" => "Maharashtra (27)",
           "items" => %{
             "0" => %{

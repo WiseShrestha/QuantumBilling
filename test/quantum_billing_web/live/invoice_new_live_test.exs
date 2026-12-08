@@ -115,6 +115,15 @@ defmodule QuantumBillingWeb.InvoiceNewLiveTest do
       assert html =~ "Assigned on save"
     end
 
+    # In India the UTC date lags by a day from 00:00 to 05:29 IST; the form
+    # must offer the business's date, not the server's.
+    test "dates the invoice today where the business is", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/invoices/new")
+      today = Date.to_iso8601(QuantumBilling.Clock.today())
+
+      assert has_element?(view, ~s|input[name="invoice[invoice_date]"][value="#{today}"]|)
+    end
+
     test "shows the company details from Settings", %{conn: conn} do
       {:ok, _view, html} = live(conn, ~p"/invoices/new")
 

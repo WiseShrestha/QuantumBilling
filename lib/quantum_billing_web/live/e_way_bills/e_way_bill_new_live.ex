@@ -13,6 +13,7 @@ defmodule QuantumBillingWeb.EWayBillNewLive do
   import QuantumBillingWeb.EWayBillsComponents
   import QuantumBillingWeb.CustomFieldComponents, only: [custom_fields_section: 1]
 
+  alias QuantumBilling.Clock
   alias QuantumBilling.CustomFields
   alias QuantumBilling.EWayBills
   alias QuantumBilling.EWayBills.EWayBill
@@ -608,7 +609,7 @@ defmodule QuantumBillingWeb.EWayBillNewLive do
 
   defp validity(distance_km) do
     days = Validity.days(distance_km)
-    until = Date.add(Date.utc_today(), days)
+    until = Date.add(Clock.today(), days)
 
     "#{days} #{if days == 1, do: "day", else: "days"} · until #{format_date(until)}"
   end

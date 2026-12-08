@@ -76,7 +76,7 @@ defmodule QuantumBillingWeb.RouteSweepTest do
         "client_id" => client.id,
         "title" => "Monthly retainer",
         "frequency" => "Monthly",
-        "next_run_date" => Date.to_iso8601(Date.utc_today()),
+        "next_run_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
         "custom_fields" => %{"sweep_note" => "Seeded"}
       })
 
@@ -126,7 +126,7 @@ defmodule QuantumBillingWeb.RouteSweepTest do
       "client_city" => "Mumbai",
       "client_pincode" => "400001",
       "client_state" => "Maharashtra (27)",
-      "invoice_date" => Date.to_iso8601(Date.utc_today()),
+      "invoice_date" => Date.to_iso8601(QuantumBilling.Clock.today()),
       "place_of_supply" => place_of_supply,
       "custom_fields" => %{"sweep_note" => "Seeded"},
       "items" => %{
@@ -296,7 +296,7 @@ defmodule QuantumBillingWeb.RouteSweepTest do
     end
 
     test "the GSTR-1 export answers for the period with invoices in it", %{conn: conn} do
-      today = Date.utc_today()
+      today = QuantumBilling.Clock.today()
       period = String.pad_leading(to_string(today.month), 2, "0") <> to_string(today.year)
 
       conn = get(conn, ~p"/reports/gstr1/export?#{[period: period]}")

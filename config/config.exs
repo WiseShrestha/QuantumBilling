@@ -3,6 +3,9 @@
 # General application configuration
 import Config
 
+# IANA time zones for DateTime.shift_zone/2; see QuantumBilling.Clock.
+config :elixir, :time_zone_database, Tz.TimeZoneDatabase
+
 config :quantum_billing, :scopes,
   user: [
     default: true,

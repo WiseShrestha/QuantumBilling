@@ -351,7 +351,7 @@ defmodule QuantumBilling.EWayBills do
   def status(%EWayBill{valid_until: nil}), do: "Active"
 
   def status(%EWayBill{valid_until: valid_until}) do
-    if NaiveDateTime.compare(valid_until, NaiveDateTime.utc_now()) == :lt,
+    if NaiveDateTime.compare(valid_until, india_now()) == :lt,
       do: "Expired",
       else: "Active"
   end
@@ -453,18 +453,23 @@ defmodule QuantumBilling.EWayBills do
   defp status_where(query, "Cancelled"), do: where(query, [bill: b], b.status == "Cancelled")
 
   defp status_where(query, "Expired") do
-    now = NaiveDateTime.utc_now()
+    now = india_now()
 
     where(query, [bill: b], b.status != "Cancelled" and b.valid_until < ^now)
   end
 
   defp status_where(query, "Active") do
-    now = NaiveDateTime.utc_now()
+    now = india_now()
 
     where(query, [bill: b], b.status != "Cancelled" and b.valid_until >= ^now)
   end
 
   defp status_where(query, _unknown), do: query
+
+  # `valid_until` is wall-clock time in India, as the e-way bill system keeps it.
+  defp india_now do
+    DateTime.utc_now() |> QuantumBilling.Clock.local_time("Asia/Kolkata")
+  end
 
   defp order(query, field, direction) do
     {binding, column} = Map.get(@sortable, field, {:bill, :ewb_date})

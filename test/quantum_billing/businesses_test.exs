@@ -55,7 +55,7 @@ defmodule QuantumBilling.BusinessesTest do
         Map.merge(
           %{
             invoice_number: "INV-0001",
-            invoice_date: Date.utc_today(),
+            invoice_date: QuantumBilling.Clock.today(),
             place_of_supply: "Maharashtra (27)",
             company_state: "Maharashtra (27)",
             client_name: "Acme Corp",
@@ -275,7 +275,7 @@ defmodule QuantumBilling.BusinessesTest do
           Recurring.create_profile(%{
             title: "Firm Two Retainer",
             frequency: "Monthly",
-            next_run_date: Date.utc_today(),
+            next_run_date: QuantumBilling.Clock.today(),
             client_id: client.id,
             auto_send_email: false
           })

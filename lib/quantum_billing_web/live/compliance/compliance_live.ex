@@ -14,12 +14,13 @@ defmodule QuantumBillingWeb.ComplianceLive do
   import QuantumBillingWeb.DashboardComponents, only: [stat_card: 1]
 
   alias QuantumBilling.Accounts.Scope
+  alias QuantumBilling.Clock
   alias QuantumBilling.Compliance
   alias QuantumBilling.Compliance.Task
   alias QuantumBilling.Settings
 
   def mount(_params, _session, socket) do
-    today = Date.utc_today()
+    today = Clock.today()
 
     {:ok,
      socket
