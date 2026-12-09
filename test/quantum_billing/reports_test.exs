@@ -150,12 +150,20 @@ defmodule QuantumBilling.ReportsTest do
 
     test "leaves cancelled invoices out unless the status filter asks for them" do
       insert_invoice(%{invoice_number: "INV-LIVE"})
-      insert_invoice(%{invoice_number: "INV-CANCELLED", status: "Cancelled"})
+
+      insert_invoice(%{
+        invoice_number: "INV-CANCELLED",
+        taxable_value: 20_000,
+        cgst_amount: 1_500,
+        sgst_amount: 1_500,
+        grand_total: 23_000,
+        status: "Cancelled"
+      })
 
       assert %{taxable_value: 10_000, total_tax: 1_800} =
                @all |> Reports.tax_rows() |> Enum.find(& &1.total?)
 
-      assert %{taxable_value: 10_000, total_tax: 1_800} =
+      assert %{taxable_value: 20_000, total_tax: 3_000} =
                %{@all | status: "Cancelled"} |> Reports.tax_rows() |> Enum.find(& &1.total?)
 
       # The sales register still lists every numbered document.

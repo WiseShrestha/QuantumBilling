@@ -72,7 +72,7 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
     insert_invoice(%{client_name: "Live Co"})
     insert_invoice(%{client_name: "Cancelled Co", taxable_value: 5_000_000, status: "Cancelled"})
 
-    {:ok, view, html} = live(conn, ~p"/dashboard")
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
 
     tax = view |> element("#dashboard-tax-summary") |> render()
     assert tax =~ "10,000"
@@ -83,7 +83,9 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
     refute clients =~ "Cancelled Co"
 
     # The headline card already left it out.
-    assert html =~ "1,800"
+    tax_liability = view |> element("#stat-tax-liability") |> render()
+    assert tax_liability =~ "1,800"
+    refute tax_liability =~ "3,600"
   end
 
   test "is the home page", %{conn: conn} do

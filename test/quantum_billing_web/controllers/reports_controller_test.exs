@@ -65,14 +65,17 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
     end
 
     test "the tax summary leaves cancelled invoices out", %{conn: conn} do
-      for status <- ["Sent", "Cancelled"] do
+      for {status, taxable, half_tax} <- [
+            {"Sent", 100_000, 9_000},
+            {"Cancelled", 200_000, 15_000}
+          ] do
         QuantumBilling.ApiFixtures.invoice_fixture(%{
           invoice_date: QuantumBilling.Compliance.local_date(),
           place_of_supply: "Maharashtra (27)",
           company_state: "Maharashtra (27)",
-          taxable_value: 100_000,
-          cgst_amount: 9_000,
-          sgst_amount: 9_000,
+          taxable_value: taxable,
+          cgst_amount: half_tax,
+          sgst_amount: half_tax,
           status: status
         })
       end
@@ -88,7 +91,7 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
       assert total_line.(date_range: "This Month") == "Total,1000.00,90.00,90.00,,180.00"
 
       assert total_line.(date_range: "This Month", status: "Cancelled") ==
-               "Total,1000.00,90.00,90.00,,180.00"
+               "Total,2000.00,150.00,150.00,,300.00"
     end
 
     test "names the file after the period", %{conn: conn} do
