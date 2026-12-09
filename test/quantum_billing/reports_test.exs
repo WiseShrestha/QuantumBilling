@@ -198,6 +198,26 @@ defmodule QuantumBilling.ReportsTest do
                {~D[2024-01-01], ~D[2024-12-31]}
     end
 
+    test "This Financial Year runs from April to March" do
+      assert Reports.range_bounds("This Financial Year", ~D[2026-03-31]) ==
+               {~D[2025-04-01], ~D[2026-03-31]}
+
+      assert Reports.range_bounds("This Financial Year", ~D[2026-04-01]) ==
+               {~D[2026-04-01], ~D[2027-03-31]}
+
+      assert Reports.range_bounds("This Financial Year", ~D[2027-01-10]) ==
+               {~D[2026-04-01], ~D[2027-03-31]}
+
+      assert Reports.range_label("This Financial Year", ~D[2026-12-09]) ==
+               "01 Apr 2026 - 31 Mar 2027"
+    end
+
+    test "a GST business defaults to the financial year, a VAT business to the calendar year" do
+      assert Reports.default_filters().date_range == "This Financial Year"
+      assert Reports.default_filters(false).date_range == "This Financial Year"
+      assert Reports.default_filters(true).date_range == "This Year"
+    end
+
     test "defaults to today when no day is given" do
       {from, to} = Reports.range_bounds("This Month")
       today = Date.utc_today()

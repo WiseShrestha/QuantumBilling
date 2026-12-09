@@ -6,6 +6,7 @@ defmodule QuantumBillingWeb.ReportsController do
 
   plug QuantumBillingWeb.Plugs.RecordExport, "report export" when action in [:export]
 
+  alias QuantumBilling.Accounts.Scope
   alias QuantumBilling.CustomFields
   alias QuantumBilling.Money
   alias QuantumBilling.Reports
@@ -35,7 +36,7 @@ defmodule QuantumBillingWeb.ReportsController do
 
   @doc "Streams the filtered report as CSV, straight from a database cursor."
   def export(conn, params) do
-    filters = filters_from(params)
+    filters = filters_from(params, Scope.vat?(conn.assigns[:current_scope]))
     # One business never holds documents with different decimal places.
     currency = QuantumBilling.Settings.currency_code()
 
@@ -91,9 +92,11 @@ defmodule QuantumBillingWeb.ReportsController do
     conn
   end
 
-  defp filters_from(params) do
-    Reports.default_filters()
-    |> Map.put(:date_range, param(params, "date_range", "This Year"))
+  defp filters_from(params, vat?) do
+    defaults = Reports.default_filters(vat?)
+
+    defaults
+    |> Map.put(:date_range, param(params, "date_range", defaults.date_range))
     |> Map.put(:report_type, param(params, "report_type", "All Reports"))
     |> Map.put(:client, param(params, "client", "All Clients"))
     |> Map.put(:status, param(params, "status", "All Status"))

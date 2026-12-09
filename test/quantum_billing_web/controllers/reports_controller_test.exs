@@ -64,6 +64,46 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
                "Tax Type,"
     end
 
+    test "defaults to the financial year for a GST business", %{conn: conn} do
+      {fy_start, _fy_end} =
+        QuantumBilling.Compliance.financial_year(QuantumBilling.Compliance.local_date())
+
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "INV-LAST-FY",
+        invoice_date: Date.add(fy_start, -1),
+        status: "Sent"
+      })
+
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_number: "INV-THIS-FY",
+        invoice_date: fy_start,
+        status: "Sent"
+      })
+
+      conn = get(conn, ~p"/reports/export?#{[report_type: "Sales Register"]}")
+
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "gst-sales-register-this-financial-year.csv"
+
+      body = response(conn, 200)
+      assert body =~ "INV-THIS-FY"
+      refute body =~ "INV-LAST-FY"
+    end
+
+    test "defaults to the calendar year for a VAT business", %{conn: conn} do
+      {:ok, _organization} =
+        QuantumBilling.Settings.update_section(
+          QuantumBilling.Settings.get_organization(),
+          %{"tax_regime" => "vat", "vat_country" => "AE", "vat_number" => "100123456700003"},
+          :tax
+        )
+
+      conn = get(conn, ~p"/reports/export")
+
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "-this-year.csv"
+    end
+
     test "names the file after the period", %{conn: conn} do
       conn = get(conn, ~p"/reports/export?#{[date_range: "Last Month"]}")
 

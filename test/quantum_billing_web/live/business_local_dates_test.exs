@@ -58,6 +58,16 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     insert_invoice("INV-NEW-YEAR", ~D[2027-01-01])
 
     assert Reports.range_bounds("This Year") == {~D[2027-01-01], ~D[2027-12-31]}
+    assert [%{value: 11_800}] = Reports.top_client_totals(Reports.default_filters(true))
+  end
+
+  test "reports use the local financial year at midnight on 1 April" do
+    Application.put_env(:quantum_billing, :compliance_clock, fn -> ~U[2027-03-31 19:30:00Z] end)
+
+    insert_invoice("INV-OLD-FY", ~D[2027-03-31])
+    insert_invoice("INV-NEW-FY", ~D[2027-04-01])
+
+    assert Reports.range_bounds("This Financial Year") == {~D[2027-04-01], ~D[2028-03-31]}
     assert [%{value: 11_800}] = Reports.top_client_totals(Reports.default_filters())
   end
 
