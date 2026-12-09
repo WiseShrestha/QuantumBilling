@@ -64,6 +64,33 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
                "Tax Type,"
     end
 
+    test "the tax summary leaves cancelled invoices out", %{conn: conn} do
+      for status <- ["Sent", "Cancelled"] do
+        QuantumBilling.ApiFixtures.invoice_fixture(%{
+          invoice_date: QuantumBilling.Compliance.local_date(),
+          place_of_supply: "Maharashtra (27)",
+          company_state: "Maharashtra (27)",
+          taxable_value: 100_000,
+          cgst_amount: 9_000,
+          sgst_amount: 9_000,
+          status: status
+        })
+      end
+
+      total_line = fn params ->
+        conn
+        |> get(~p"/reports/export?#{params}")
+        |> response(200)
+        |> String.split("\r\n")
+        |> Enum.find(&String.starts_with?(&1, "Total,"))
+      end
+
+      assert total_line.(date_range: "This Month") == "Total,1000.00,90.00,90.00,,180.00"
+
+      assert total_line.(date_range: "This Month", status: "Cancelled") ==
+               "Total,1000.00,90.00,90.00,,180.00"
+    end
+
     test "names the file after the period", %{conn: conn} do
       conn = get(conn, ~p"/reports/export?#{[date_range: "Last Month"]}")
 

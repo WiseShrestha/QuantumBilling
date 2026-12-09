@@ -68,6 +68,24 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
     assert :binary.match(clients, "Beta Ltd") < :binary.match(clients, "Acme Corp")
   end
 
+  test "leaves cancelled invoices out of the tax summary and top clients", %{conn: conn} do
+    insert_invoice(%{client_name: "Live Co"})
+    insert_invoice(%{client_name: "Cancelled Co", taxable_value: 5_000_000, status: "Cancelled"})
+
+    {:ok, view, html} = live(conn, ~p"/dashboard")
+
+    tax = view |> element("#dashboard-tax-summary") |> render()
+    assert tax =~ "10,000"
+    refute tax =~ "60,000"
+
+    clients = view |> element("#dashboard-top-clients") |> render()
+    assert clients =~ "Live Co"
+    refute clients =~ "Cancelled Co"
+
+    # The headline card already left it out.
+    assert html =~ "1,800"
+  end
+
   test "is the home page", %{conn: conn} do
     {:ok, _view, html} = live(conn, ~p"/")
 

@@ -148,6 +148,20 @@ defmodule QuantumBilling.ReportsTest do
       assert Enum.map(Reports.tax_rows(@all), & &1.label) == ["CGST + SGST", "Total"]
     end
 
+    test "leaves cancelled invoices out unless the status filter asks for them" do
+      insert_invoice(%{invoice_number: "INV-LIVE"})
+      insert_invoice(%{invoice_number: "INV-CANCELLED", status: "Cancelled"})
+
+      assert %{taxable_value: 10_000, total_tax: 1_800} =
+               @all |> Reports.tax_rows() |> Enum.find(& &1.total?)
+
+      assert %{taxable_value: 10_000, total_tax: 1_800} =
+               %{@all | status: "Cancelled"} |> Reports.tax_rows() |> Enum.find(& &1.total?)
+
+      # The sales register still lists every numbered document.
+      assert numbers(@all) == ["INV-LIVE", "INV-CANCELLED"]
+    end
+
     test "an empty table yields only a zeroed totals row" do
       assert [%{label: "Total", total?: true, total_tax: 0, taxable_value: 0}] =
                Reports.tax_rows(@all)
@@ -171,6 +185,22 @@ defmodule QuantumBilling.ReportsTest do
 
       assert length(Reports.top_client_totals(@all)) == 5
       assert length(Reports.top_client_totals(@all, 3)) == 3
+    end
+
+    test "leaves cancelled invoices out unless the status filter asks for them" do
+      insert_invoice(%{invoice_number: "INV-1", client_name: "Live Co"})
+
+      insert_invoice(%{
+        invoice_number: "INV-2",
+        client_name: "Cancelled Co",
+        taxable_value: 90_000,
+        status: "Cancelled"
+      })
+
+      assert [%{client: "Live Co"}] = Reports.top_client_totals(@all)
+
+      assert [%{client: "Cancelled Co"}] =
+               Reports.top_client_totals(%{@all | status: "Cancelled"})
     end
 
     test "is empty when nothing was billed" do
