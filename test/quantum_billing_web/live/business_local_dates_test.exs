@@ -118,6 +118,69 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
              "highest-billed clients this financial year"
   end
 
+  test "the dashboard leaves cancelled invoices out of the tax summary and top clients",
+       %{conn: conn} do
+    insert_invoice("INV-LIVE", @today,
+      client_name: "Live Co",
+      status: "Draft",
+      taxable_value: 1_000_000,
+      cgst_amount: 90_000,
+      sgst_amount: 90_000,
+      grand_total: 1_180_000
+    )
+
+    insert_invoice("INV-CANCELLED", @today,
+      client_name: "Cancelled Co",
+      status: "Cancelled",
+      taxable_value: 5_000_000,
+      cgst_amount: 90_000,
+      sgst_amount: 90_000,
+      grand_total: 5_180_000
+    )
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    tax = view |> element("#dashboard-tax-summary") |> render()
+    assert tax =~ "10,000"
+    refute tax =~ "60,000"
+
+    clients = view |> element("#dashboard-top-clients") |> render()
+    assert clients =~ "Live Co"
+    refute clients =~ "Cancelled Co"
+
+    # The headline card already left it out.
+    tax_liability = view |> element("#stat-tax-liability") |> render()
+    assert tax_liability =~ "1,800"
+    refute tax_liability =~ "3,600"
+  end
+
+  test "the tax summary export leaves cancelled invoices out", %{conn: conn} do
+    for {status, taxable, half_tax} <- [{"Sent", 100_000, 9_000}, {"Cancelled", 200_000, 15_000}] do
+      QuantumBilling.ApiFixtures.invoice_fixture(%{
+        invoice_date: @today,
+        place_of_supply: "Maharashtra (27)",
+        company_state: "Maharashtra (27)",
+        taxable_value: taxable,
+        cgst_amount: half_tax,
+        sgst_amount: half_tax,
+        status: status
+      })
+    end
+
+    total_line = fn params ->
+      conn
+      |> get(~p"/reports/export?#{params}")
+      |> response(200)
+      |> String.split("\r\n")
+      |> Enum.find(&String.starts_with?(&1, "Total,"))
+    end
+
+    assert total_line.(date_range: "This Month") == "Total,1000.00,90.00,90.00,,180.00"
+
+    assert total_line.(date_range: "This Month", status: "Cancelled") ==
+             "Total,2000.00,150.00,150.00,,300.00"
+  end
+
   test "the Filed on picker allows the same local day as filing validation", %{conn: conn} do
     {:ok, org} =
       Settings.update_section(
@@ -204,19 +267,22 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert has_element?(view, "#bin-invoice-#{yesterday.id}", "Deleted yesterday")
   end
 
-  defp insert_invoice(number, invoice_date, opts \\ []) do
-    Repo.insert!(%Invoice{
-      invoice_number: number,
-      invoice_date: invoice_date,
-      client_name: Keyword.get(opts, :client_name, "Acme Corp"),
-      status: Keyword.get(opts, :status, %Invoice{}.status),
-      place_of_supply: "Maharashtra",
-      company_state: "Maharashtra",
-      taxable_value: 10_000,
-      cgst_amount: 900,
-      sgst_amount: 900,
-      grand_total: 11_800,
-      deleted_at: Keyword.get(opts, :deleted_at)
-    })
+  defp insert_invoice(number, invoice_date, overrides \\ []) do
+    Repo.insert!(
+      struct(
+        %Invoice{
+          invoice_number: number,
+          invoice_date: invoice_date,
+          client_name: "Acme Corp",
+          place_of_supply: "Maharashtra",
+          company_state: "Maharashtra",
+          taxable_value: 10_000,
+          cgst_amount: 900,
+          sgst_amount: 900,
+          grand_total: 11_800
+        },
+        overrides
+      )
+    )
   end
 end

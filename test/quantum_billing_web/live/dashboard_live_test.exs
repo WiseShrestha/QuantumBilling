@@ -108,11 +108,20 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
   end
 
   test "headlines the figures and the statutory deadlines", %{conn: conn} do
-    {:ok, _view, html} = live(conn, ~p"/dashboard")
+    {:ok, view, html} = live(conn, ~p"/dashboard")
 
     assert html =~ "Current Month Tax Liability"
     assert html =~ "Outstanding Receivables"
     assert html =~ "Pending GST Returns"
+
+    for {id, label} <- [
+          {"#stat-invoices-issued", "Invoices Issued"},
+          {"#stat-tax-liability", "Current Month Tax Liability"},
+          {"#stat-outstanding-receivables", "Outstanding Receivables"},
+          {"#stat-pending-returns", "Pending GST Returns"}
+        ] do
+      assert has_element?(view, id, label)
+    end
 
     # GST return dates are statutory, so they exist on day one.
     assert html =~ "GSTR-3B" or html =~ "GSTR-1" or html =~ "GSTR-9"

@@ -38,6 +38,15 @@ defmodule QuantumBilling.Reports do
     |> filter_report_type(filters[:report_type])
   end
 
+  # Totals leave Cancelled invoices out, as the dashboard's monthly figures do,
+  # unless the filter asks for them.
+  defp totals_query(filters) do
+    case filters[:status] do
+      "Cancelled" -> query(filters)
+      _other -> filters |> query() |> where([i], i.status != "Cancelled")
+    end
+  end
+
   defp filter_dates(query, {nil, nil}), do: query
 
   defp filter_dates(query, {from, to}) do
@@ -82,7 +91,7 @@ defmodule QuantumBilling.Reports do
 
   defp tax_type_totals(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> group_by([i], fragment(@tax_type_sql))
     |> select([i], %{
       tax_type: fragment(@tax_type_sql),
@@ -99,7 +108,7 @@ defmodule QuantumBilling.Reports do
   # VAT invoices, totalled per rate from each invoice's snapshotted breakdown.
   defp vat_rate_totals(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> where([i], i.tax_regime == "vat")
     |> join(:inner, [i], b in fragment("jsonb_array_elements(?)", i.tax_breakdown), on: true)
     |> group_by([_i, b], [
@@ -173,7 +182,7 @@ defmodule QuantumBilling.Reports do
   @doc "The `limit` clients with the highest invoice value, highest first."
   def top_client_totals(filters, limit \\ 5) when is_map(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> group_by([i], i.client_name)
     |> select([i], %{
       client: i.client_name,

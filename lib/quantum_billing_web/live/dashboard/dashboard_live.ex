@@ -115,6 +115,7 @@ defmodule QuantumBillingWeb.DashboardLive do
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <.stat_card
           :for={stat <- @stats}
+          id={stat.id}
           label={stat.label}
           value={stat.value}
           icon={stat.icon}
@@ -303,6 +304,7 @@ defmodule QuantumBillingWeb.DashboardLive do
 
     [
       %{
+        id: "stat-invoices-issued",
         label: "Invoices Issued",
         value: Integer.to_string(totals.count),
         icon: "hero-document-text",
@@ -312,6 +314,7 @@ defmodule QuantumBillingWeb.DashboardLive do
         delta_icon: nil
       },
       %{
+        id: "stat-tax-liability",
         label: "Current Month Tax Liability",
         value: money(month.tax, currency),
         icon: "hero-currency-rupee",
@@ -321,6 +324,7 @@ defmodule QuantumBillingWeb.DashboardLive do
         delta_icon: nil
       },
       %{
+        id: "stat-outstanding-receivables",
         label: "Outstanding Receivables",
         value: money(totals.outstanding, currency),
         icon: "hero-banknotes",
@@ -330,6 +334,7 @@ defmodule QuantumBillingWeb.DashboardLive do
         delta_icon: nil
       },
       %{
+        id: "stat-pending-returns",
         label: "Pending GST Returns",
         value: Integer.to_string(pending_returns),
         icon: "hero-calendar-days",
