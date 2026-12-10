@@ -30,6 +30,7 @@ defmodule QuantumBilling.Backup do
   alias QuantumBilling.Quotations.QuotationItem
   alias QuantumBilling.Recurring.RecurringProfile
   alias QuantumBilling.Repo
+  alias QuantumBilling.Settings.DocumentCounter
   alias QuantumBilling.Settings.Organization
   alias QuantumBilling.TaxRates.TaxRate
   alias QuantumBilling.Templates.InvoiceTemplate
@@ -172,6 +173,7 @@ defmodule QuantumBilling.Backup do
 
   # Parents before children, so foreign keys resolve on restore.
   @sections [
+    {:document_counters, DocumentCounter, ~w(id series period_key next_number)a},
     {:field_definitions, FieldDefinition, @field_definition_fields},
     {:tax_rates, TaxRate, @tax_rate_fields},
     {:clients, Client, @client_fields},
@@ -281,6 +283,7 @@ defmodule QuantumBilling.Backup do
       Repo.transaction(
         fn ->
           # Children first.
+          Repo.delete_all(DocumentCounter)
           Repo.delete_all(AuditLog)
           Repo.delete_all(ComplianceTask)
           Repo.delete_all(ComplianceFiling)
@@ -310,7 +313,7 @@ defmodule QuantumBilling.Backup do
 
           # Rows keep their ids, so move every sequence past them.
           Enum.each(
-            ~w(field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates e_way_bill_extensions
+            ~w(document_counters field_definitions tax_rates clients quotations quotation_items invoices invoice_items e_way_bills e_way_bill_part_b_updates e_way_bill_extensions
                invoice_templates design_assets recurring_profiles credit_notes compliance_tasks
                compliance_filings audit_logs),
             &resync_sequence/1
