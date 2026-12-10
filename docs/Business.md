@@ -92,7 +92,9 @@ Settings are divided into independently saved sections. A change in one section 
 | Backup & Restore | JSON business data export and restore. |
 | Data model | Owners only, at `/settings/data-model`: the business's own fields on clients, invoices, invoice lines, credit notes, e-way bills, and recurring profiles. See [Custom fields](#custom-fields). |
 
-New invoice and recurring profile dates, dashboard and report periods, compliance dates, and the Bin's relative deletion labels follow the business time zone. In India the next calendar day starts at midnight IST.
+New invoice and recurring profile dates, dashboard and report periods, compliance dates, and the Bin's relative deletion labels follow the business time zone. In India the next calendar day starts at midnight IST; in the UK and the EU it starts at local midnight in both winter and summer time.
+
+The time zone list has India, the Gulf VAT countries, the UK and each EU country (with the Canary Islands and the Azores). Switching the tax system to VAT, or changing the VAT country, moves the business to that country's zone unless its zone was changed by hand. Recurring invoices are issued at 07:00, filing reminders arrive at 08:00 and calendars sync at 08:30, all in the business's time zone.
 
 Some preferences are stored ahead of complete operational support. In particular, invoice totals currently keep cess at zero; saving cess/TDS flags does not introduce cess/TDS line calculations. The e-way-bill auto-generate preference does not replace the explicit generation workflow described below.
 
@@ -129,7 +131,7 @@ A business on VAT with Saudi Arabia as its VAT country, billing in SAR, issues i
 - **A QR code**, after the totals, holding the five Phase 1 fields as Base64 of a TLV: the seller's name, the seller's VAT number, the time of issue, the total with VAT, and the VAT. ZATCA's VAT app and any QR reader can read it.
 - **Arabic beside the English.** The seller's Arabic name and address print under the English ones, and the design's default labels (Bill To, Invoice Date, Qty, Grand Total and so on) print with their Arabic. A standard invoice also prints the client's address and VAT number, and the VAT amount and total with VAT on each line.
 
-Settings → General then shows **Company Name (Arabic)** and **Address (Arabic)**. The Arabic name is also the seller name in the QR code; left blank, the English name is used. It can be at most 255 bytes, about 127 Arabic letters, because each QR field has a one-byte length. The same form asks for a five-digit Saudi postal code in place of the Indian PIN, and the time zone list has Asia/Riyadh.
+Settings → General then shows **Company Name (Arabic)** and **Address (Arabic)**. The Arabic name is also the seller name in the QR code; left blank, the English name is used. It can be at most 255 bytes, about 127 Arabic letters, because each QR field has a one-byte length. The same form asks for a five-digit Saudi postal code in place of the Indian PIN, and the time zone moves to Asia/Riyadh.
 
 Each invoice keeps the Arabic name, address and VAT country it was raised with, so changing Settings later does not change an issued invoice's QR code or Arabic text. The QR time of issue is the invoice date at the time of day the invoice was created, as the clock read in Riyadh, and is the same on every copy. The time is in the QR code only; the document prints the date. Saudi invoices in a currency other than SAR, and quotations, print without the QR code.
 

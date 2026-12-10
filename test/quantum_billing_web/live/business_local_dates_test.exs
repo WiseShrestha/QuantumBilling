@@ -35,6 +35,21 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert has_element?(view, ~s(input[name="invoice[due_date]"][value="2026-12-31"]))
   end
 
+  test "a London business's new invoice is dated by British Summer Time", %{conn: conn} do
+    {:ok, _org} =
+      Settings.update_section(
+        Settings.get_organization(),
+        %{"company_name" => "Thames Ltd", "timezone" => "Europe/London"},
+        :general
+      )
+
+    # 23:30 UTC on 15 July is 00:30 BST on the 16th.
+    Application.put_env(:quantum_billing, :compliance_clock, fn -> ~U[2026-07-15 23:30:00Z] end)
+    {:ok, view, _html} = live(conn, ~p"/invoices/new")
+
+    assert has_element?(view, ~s(input[name="invoice[invoice_date]"][value="2026-07-16"]))
+  end
+
   test "the dashboard and invoice queries use December while UTC is still in November",
        %{conn: conn} do
     insert_invoice("INV-NOV-A", ~D[2026-11-16])
