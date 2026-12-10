@@ -23,6 +23,7 @@ defmodule QuantumBilling.CreditNotes.CreditNote do
     field :tax_total, :integer, default: 0
     # On a note against a GST reverse-charge invoice: its share of the tax the
     # recipient pays. Like the invoice, the note charges none (tax_total 0).
+    field :tax_snapshot, :map
     field :rc_tax_amount, :integer, default: 0
     field :grand_total, :integer, default: 0
     field :status, :string, default: "Issued"
