@@ -300,6 +300,9 @@ defmodule QuantumBilling.Reports do
     {Date.new!(today.year, 1, 1), Date.new!(today.year, 12, 31)}
   end
 
+  def range_bounds("This Financial Year", today),
+    do: Compliance.financial_year(today || Compliance.local_date())
+
   def range_bounds(_unknown, today), do: range_bounds("This Year", today)
 
   @doc """
@@ -316,10 +319,18 @@ defmodule QuantumBilling.Reports do
     end
   end
 
+  @doc """
+  The range the dashboard and its exports cover: the financial year (April to
+  March) for a GST business, the calendar year for a VAT one.
+  """
+  def default_range(vat? \\ false)
+  def default_range(true), do: "This Year"
+  def default_range(_gst), do: "This Financial Year"
+
   @doc "The filter state a freshly loaded page starts from."
-  def default_filters do
+  def default_filters(vat? \\ false) do
     %{
-      date_range: "This Year",
+      date_range: default_range(vat?),
       report_type: "All Reports",
       client: "All Clients",
       status: "All Status",

@@ -36,10 +36,11 @@ defmodule QuantumBillingWeb.DashboardLive do
     status_counts = Invoices.status_counts()
     chart_months = billed_months(Invoices.monthly_tax_split(6, today))
     obligations = Compliance.obligations(today)
-    # This year, as the export links download it.
-    year = Map.put(Reports.default_filters(), :today, today)
+    organization = Settings.get_organization()
+    # The financial year (calendar year under VAT), as the export links download it.
+    year = Map.put(Reports.default_filters(Organization.vat?(organization)), :today, today)
     tax_rows = Reports.tax_rows(year)
-    currency = Organization.currency_code(Settings.get_organization())
+    currency = Organization.currency_code(organization)
 
     socket
     |> assign(:currency, currency)
@@ -60,6 +61,7 @@ defmodule QuantumBillingWeb.DashboardLive do
     |> assign(:vat_column?, Enum.any?(tax_rows, &(&1.vat != nil)))
     |> assign(:top_clients, Reports.top_client_totals(year))
     |> assign(:period_label, Reports.range_label(year.date_range, today))
+    |> assign(:export_range, year.date_range)
     |> assign(:compliance_items, compliance_items(obligations, today))
   end
 
@@ -90,19 +92,19 @@ defmodule QuantumBillingWeb.DashboardLive do
               <li>
                 <.link
                   id="export-tax-summary"
-                  href={~p"/reports/export?#{[date_range: "This Year"]}"}
+                  href={~p"/reports/export?#{[date_range: @export_range]}"}
                 >
-                  GST tax summary, this year (CSV)
+                  GST tax summary, {export_period(@export_range)} (CSV)
                 </.link>
               </li>
               <li>
                 <.link
                   id="export-sales-register"
                   href={
-                    ~p"/reports/export?#{[date_range: "This Year", report_type: "Sales Register"]}"
+                    ~p"/reports/export?#{[date_range: @export_range, report_type: "Sales Register"]}"
                   }
                 >
-                  Sales register, this year (CSV)
+                  Sales register, {export_period(@export_range)} (CSV)
                 </.link>
               </li>
             </ul>
@@ -402,6 +404,9 @@ defmodule QuantumBillingWeb.DashboardLive do
     ]
     |> Enum.reject(&(&1.value == 0))
   end
+
+  defp export_period("This Financial Year"), do: "this financial year"
+  defp export_period(_calendar_year), do: "this year"
 
   defp compliance_items(obligations, today) do
     obligations

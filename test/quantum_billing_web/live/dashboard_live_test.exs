@@ -7,8 +7,11 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
 
   import Phoenix.LiveViewTest
 
+  alias QuantumBilling.Compliance
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Repo
+  alias QuantumBilling.Reports
+  alias QuantumBilling.Settings
 
   setup :register_and_log_in_user
 
@@ -66,6 +69,40 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
     assert clients =~ "Acme Corp"
     # Highest value first.
     assert :binary.match(clients, "Beta Ltd") < :binary.match(clients, "Acme Corp")
+  end
+
+  test "a GST business sees and exports the current financial year", %{conn: conn} do
+    {fy_start, _fy_end} = Compliance.financial_year(Compliance.local_date())
+    insert_invoice(%{client_name: "Last Year Ltd", invoice_date: Date.add(fy_start, -1)})
+    insert_invoice(%{client_name: "This Year Ltd", invoice_date: fy_start})
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    clients = view |> element("#dashboard-top-clients") |> render()
+    assert clients =~ "This Year Ltd"
+    refute clients =~ "Last Year Ltd"
+    assert clients =~ Reports.range_label("This Financial Year", Compliance.local_date())
+
+    assert view |> element("#export-tax-summary") |> render() =~ "this financial year"
+    assert has_element?(view, ~s(#export-tax-summary[href*="This+Financial+Year"]))
+    assert has_element?(view, ~s(#export-sales-register[href*="This+Financial+Year"]))
+  end
+
+  test "a VAT business keeps the calendar year", %{conn: conn} do
+    {:ok, _organization} =
+      Settings.update_section(
+        Settings.get_organization(),
+        %{"tax_regime" => "vat", "vat_country" => "AE", "vat_number" => "100123456700003"},
+        :tax
+      )
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    assert view |> element("#dashboard-top-clients") |> render() =~
+             Reports.range_label("This Year", Compliance.local_date())
+
+    assert view |> element("#export-tax-summary") |> render() =~ "this year"
+    assert has_element?(view, ~s(#export-tax-summary[href*="This+Year"]))
   end
 
   test "is the home page", %{conn: conn} do
