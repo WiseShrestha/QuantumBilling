@@ -58,16 +58,21 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
   # evidence of reverse charge; the current invoice cannot certify old values.
   defp reverse_charge?(%CreditNote{rc_tax_amount: amount}), do: is_integer(amount) and amount > 0
 
-  defp tax_lines(note, true) do
-    if note.tax_regime == "vat", do: [], else: [{"GST payable by recipient", note.rc_tax_amount}]
-  end
+  defp tax_lines(%CreditNote{tax_regime: "vat"} = note, reverse_charge?) do
+    lines =
+      case note.tax_breakdown do
+        [_ | _] = rows -> Enum.map(rows, &{"VAT " <> Tax.breakdown_label(&1), &1["tax"]})
+        _no_breakdown -> [{"VAT", note.tax_total}]
+      end
 
-  defp tax_lines(%CreditNote{tax_regime: "vat"} = note, false) do
-    case note.tax_breakdown do
-      [_ | _] = rows -> Enum.map(rows, &{"VAT " <> Tax.breakdown_label(&1), &1["tax"]})
-      _no_breakdown -> [{"VAT", note.tax_total}]
+    if reverse_charge? do
+      Enum.reject(lines, fn {_label, amount} -> amount in [nil, 0] end)
+    else
+      lines
     end
   end
+
+  defp tax_lines(note, true), do: [{"GST payable by recipient", note.rc_tax_amount}]
 
   defp tax_lines(note, false) do
     snapshot = note.tax_snapshot || %{}

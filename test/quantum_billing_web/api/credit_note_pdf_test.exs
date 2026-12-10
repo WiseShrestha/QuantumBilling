@@ -149,11 +149,29 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
       })
 
     {:ok, note} = CreditNotes.create_credit_note_for_invoice(invoice, %{"grand_total" => "5.00"})
-    note |> Ecto.Changeset.change(tax_snapshot: nil) |> Repo.update!()
+
+    assert {:ok, taxed_note} =
+             CreditNotes.create_credit_note_for_invoice(invoice, %{
+               "subtotal" => "9.00",
+               "tax_total" => "1.00",
+               "grand_total" => "10.00"
+             })
+
+    for legacy_note <- [note, taxed_note] do
+      legacy_note |> Ecto.Changeset.change(tax_snapshot: nil) |> Repo.update!()
+    end
+
     invoice |> Ecto.Changeset.change(reverse_charge: false) |> Repo.update!()
     html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
 
+    taxed_html =
+      taxed_note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+
     assert html =~ "Reverse charge: the customer is to account for the VAT."
+    refute html =~ "VAT Reverse charge"
+    assert taxed_html =~ "Reverse charge: the customer is to account for the VAT."
+    assert taxed_html =~ "VAT Reverse charge"
+    assert taxed_html =~ "₹1.00"
   end
 
   test "backup preview and restore validate stored note tax snapshots" do
