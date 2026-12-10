@@ -74,6 +74,28 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
     refute after_edit =~ "Tax payable on reverse charge basis"
   end
 
+  # A note must match the invoice it adjusts, so today's Settings GSTIN is not borrowed.
+  test "prints only the GSTIN the invoice was issued under" do
+    {:ok, _} =
+      QuantumBilling.Settings.update_section(
+        QuantumBilling.Settings.ensure_organization(),
+        %{
+          "company_name" => "Quantum Billing Tech",
+          "gstin" => "27AABCQ9999Q1Z5",
+          "pan" => "AABCQ9999Q",
+          "state" => "Maharashtra (27)",
+          "address" => "Unit 401, Tech Park"
+        },
+        :general
+      )
+
+    invoice = invoice_with_client(%{company_gstin: nil, client_name: "Contoso Traders"})
+    {:ok, note} = CreditNotes.create_credit_note_for_invoice(invoice, %{"grand_total" => "100"})
+
+    html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+    refute html =~ "27AABCQ9999Q1Z5"
+  end
+
   test "formats a debit note with its invoice reference and all three currency places" do
     invoice =
       invoice_with_client(%{

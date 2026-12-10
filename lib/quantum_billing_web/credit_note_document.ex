@@ -21,7 +21,7 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
       issuer: %{
         name: present(invoice.company_name) || organization.company_name,
         address: present(invoice.company_address) || organization.address,
-        tax_number: issuer_tax_number(invoice, organization, vat?)
+        tax_number: present(if(vat?, do: invoice.company_tax_number, else: invoice.company_gstin))
       },
       recipient: %{
         name: invoice.client_name,
@@ -38,11 +38,9 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
     assigns |> document() |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
   end
 
-  defp issuer_tax_number(invoice, org, true),
-    do: present(invoice.company_tax_number) || org.vat_number
-
-  defp issuer_tax_number(invoice, org, false), do: present(invoice.company_gstin) || org.gstin
-
+  # Only the number the invoice was issued under: today's Settings value may
+  # differ, and a note must match the invoice it adjusts. None is printed if
+  # the invoice carried none.
   defp present(value) when value in [nil, ""], do: nil
   defp present(value), do: value
 

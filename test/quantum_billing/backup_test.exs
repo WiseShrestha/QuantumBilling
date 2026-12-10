@@ -1042,6 +1042,7 @@ defmodule QuantumBilling.BackupTest do
       assert Repo.aggregate(Invoice, :count, :id) == 120
     end
   end
+
   describe "restore preview" do
     test "preflight reads business data without writing rows or upload files" do
       client_fixture()
@@ -1055,17 +1056,22 @@ defmodule QuantumBilling.BackupTest do
       assert plan.source_version == "3.4"
       assert plan.incoming.clients == 1
       assert plan.replaced.clients == before_clients
-      assert plan.digest == (:crypto.hash(:sha256, json) |> Base.encode16(case: :lower))
+      assert plan.digest == :crypto.hash(:sha256, json) |> Base.encode16(case: :lower)
       assert Repo.aggregate(QuantumBilling.Clients.Client, :count, :id) == before_clients
       assert Repo.aggregate(QuantumBilling.Audit.AuditLog, :count, :id) == before_audit
-      assert (if File.dir?(upload_dir), do: Enum.sort(File.ls!(upload_dir)), else: []) == before_files
+
+      assert if(File.dir?(upload_dir), do: Enum.sort(File.ls!(upload_dir)), else: []) ==
+               before_files
     end
 
     test "diagnoses duplicate IDs, bad types and broken references by field" do
       client = client_fixture()
       json = Backup.export_json() |> Jason.decode!()
       duplicate = Map.update!(json, "clients", fn rows -> rows ++ rows end)
-      assert {:error, {:invalid_backup, diagnostics}} = Backup.preview_json(Jason.encode!(duplicate))
+
+      assert {:error, {:invalid_backup, diagnostics}} =
+               Backup.preview_json(Jason.encode!(duplicate))
+
       assert Enum.any?(diagnostics, &String.contains?(&1, "clients.id: duplicate"))
 
       bad = json |> put_in(["clients", Access.at(0), "credit_limit"], "not-money")
@@ -1082,5 +1088,4 @@ defmodule QuantumBilling.BackupTest do
       assert {:ok, %{clients: 1}} = Backup.restore_confirmed_json(json, digest)
     end
   end
-
 end
