@@ -79,11 +79,11 @@ defmodule QuantumBilling.Workers.ComplianceReminderWorker do
   defp today(%{"today" => date}) when is_binary(date) do
     case Date.from_iso8601(date) do
       {:ok, parsed} -> parsed
-      _unparseable -> Date.utc_today()
+      _unparseable -> Compliance.local_date()
     end
   end
 
-  defp today(_args), do: Date.utc_today()
+  defp today(_args), do: Compliance.local_date()
 
   # A fixed day in a test means the whole of it; otherwise the clock decides,
   # so a task reminding at 4 pm is not reminded at this morning's run.

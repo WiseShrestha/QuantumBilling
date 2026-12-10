@@ -12,6 +12,7 @@ defmodule QuantumBilling.Recurring do
 
   require Logger
 
+  alias QuantumBilling.Compliance
   alias QuantumBilling.Audit
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
@@ -204,7 +205,7 @@ defmodule QuantumBilling.Recurring do
     do: [label: profile.title, details: %{title: profile.title, frequency: profile.frequency}]
 
   @doc "Profiles due to bill on `date`. Profiles of binned clients are skipped."
-  def due_profiles(date \\ Date.utc_today()) do
+  def due_profiles(date \\ Compliance.local_date()) do
     Repo.all(
       from p in RecurringProfile.kept(),
         left_join: c in assoc(p, :client),
@@ -216,7 +217,7 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc "Queues one billing job per due profile and returns the count."
-  def enqueue_due_profiles(date \\ Date.utc_today()) do
+  def enqueue_due_profiles(date \\ Compliance.local_date()) do
     date
     |> due_profiles()
     |> Enum.reduce(0, fn profile, queued ->
@@ -237,7 +238,7 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc "Bills every due profile inline. For consoles and tests."
-  def process_due_profiles(date \\ Date.utc_today()) do
+  def process_due_profiles(date \\ Compliance.local_date()) do
     date
     |> due_profiles()
     |> Enum.map(&process_profile(&1, date))
@@ -246,7 +247,7 @@ defmodule QuantumBilling.Recurring do
   @doc """
   Issues a profile's invoice and advances its schedule: `{:ok, inv}`, `{:skip, reason}` or `{:error, reason}`.
   """
-  def process_profile(%RecurringProfile{} = profile, today \\ Date.utc_today()) do
+  def process_profile(%RecurringProfile{} = profile, today \\ Compliance.local_date()) do
     # Re-read under the lock so two runs cannot bill the same cycle or
     # advance a stale schedule after someone edits the date.
     result =
