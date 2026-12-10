@@ -12,8 +12,8 @@ defmodule QuantumBilling.Recurring do
 
   require Logger
 
-  alias QuantumBilling.Compliance
   alias QuantumBilling.Audit
+  alias QuantumBilling.Compliance
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices

@@ -98,18 +98,36 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert [%{days_until: -1}] = Compliance.upcoming([Compliance.task_row(task, @today)])
   end
 
-  test "recurring billing and the default GST period use the local date" do
+  test "recurring billing bills on the local day, not the UTC day or a later one" do
     client = Repo.insert!(%QuantumBilling.Clients.Client{name: "Example Buyer"})
 
-    {:ok, profile} =
-      QuantumBilling.Recurring.create_profile(%{
-        title: "Local day billing",
-        client_id: client.id,
-        next_run_date: @today
-      })
+    profile = fn title, next_run_date ->
+      {:ok, profile} =
+        QuantumBilling.Recurring.create_profile(%{
+          title: title,
+          client_id: client.id,
+          next_run_date: next_run_date
+        })
 
-    assert Enum.any?(QuantumBilling.Recurring.due_profiles(), &(&1.id == profile.id))
-    assert QuantumBilling.Compliance.GSTNExporter.default_period() == "112026"
+      profile
+    end
+
+    # UTC is still on 30 November, so only the local day makes this one due.
+    due_today = profile.("Local day billing", @today)
+    # Billing it would mean reading a date later than the local day.
+    due_tomorrow = profile.("Next day billing", Date.add(@today, 1))
+
+    due_ids = Enum.map(QuantumBilling.Recurring.due_profiles(), & &1.id)
+
+    assert due_today.id in due_ids
+    refute due_tomorrow.id in due_ids
+  end
+
+  test "the default GST period is the month before the local month" do
+    # 31 March 19:30 UTC is 1 April 01:00 IST: the UTC day would give February.
+    Application.put_env(:quantum_billing, :compliance_clock, fn -> ~U[2026-03-31 19:30:00Z] end)
+
+    assert QuantumBilling.Compliance.GSTNExporter.default_period() == "032026"
   end
 
   test "a new recurring profile starts on the local day", %{conn: conn} do
