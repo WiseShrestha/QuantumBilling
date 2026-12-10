@@ -86,6 +86,38 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert [%{value: 11_800}] = Reports.top_client_totals(Reports.default_filters())
   end
 
+  test "a GST business's dashboard and export cover the financial year", %{conn: conn} do
+    # 1 December 2026 in India: the financial year began on 1 April 2026.
+    insert_invoice("INV-LAST-FY", ~D[2026-03-31], client_name: "Last Year Ltd", status: "Sent")
+    insert_invoice("INV-THIS-FY", ~D[2026-04-01], client_name: "This Year Ltd", status: "Sent")
+
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    clients = view |> element("#dashboard-top-clients") |> render()
+    assert clients =~ "This Year Ltd"
+    refute clients =~ "Last Year Ltd"
+    assert clients =~ Reports.range_label("This Financial Year", @today)
+    assert view |> element("#export-tax-summary") |> render() =~ "this financial year"
+    assert has_element?(view, ~s(#export-tax-summary[href*="This+Financial+Year"]))
+    assert has_element?(view, ~s(#export-sales-register[href*="This+Financial+Year"]))
+
+    conn = get(conn, ~p"/reports/export?#{[report_type: "Sales Register"]}")
+
+    assert [disposition] = get_resp_header(conn, "content-disposition")
+    assert disposition =~ "gst-sales-register-this-financial-year.csv"
+
+    body = response(conn, 200)
+    assert body =~ "INV-THIS-FY"
+    refute body =~ "INV-LAST-FY"
+  end
+
+  test "an empty dashboard names the financial year", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+    assert view |> element("#dashboard-top-clients") |> render() =~
+             "highest-billed clients this financial year"
+  end
+
   test "the Filed on picker allows the same local day as filing validation", %{conn: conn} do
     {:ok, org} =
       Settings.update_section(
@@ -163,8 +195,8 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
   end
 
   test "the Bin compares deletion timestamps on the business's calendar", %{conn: conn} do
-    today = insert_invoice("INV-TODAY", ~D[2026-11-30], ~U[2026-11-30 19:00:00Z])
-    yesterday = insert_invoice("INV-YEST", ~D[2026-11-30], ~U[2026-11-30 17:00:00Z])
+    today = insert_invoice("INV-TODAY", ~D[2026-11-30], deleted_at: ~U[2026-11-30 19:00:00Z])
+    yesterday = insert_invoice("INV-YEST", ~D[2026-11-30], deleted_at: ~U[2026-11-30 17:00:00Z])
 
     {:ok, view, _html} = live(conn, ~p"/bin")
 
@@ -172,18 +204,19 @@ defmodule QuantumBillingWeb.BusinessLocalDatesTest do
     assert has_element?(view, "#bin-invoice-#{yesterday.id}", "Deleted yesterday")
   end
 
-  defp insert_invoice(number, invoice_date, deleted_at \\ nil) do
+  defp insert_invoice(number, invoice_date, opts \\ []) do
     Repo.insert!(%Invoice{
       invoice_number: number,
       invoice_date: invoice_date,
-      client_name: "Acme Corp",
+      client_name: Keyword.get(opts, :client_name, "Acme Corp"),
+      status: Keyword.get(opts, :status, %Invoice{}.status),
       place_of_supply: "Maharashtra",
       company_state: "Maharashtra",
       taxable_value: 10_000,
       cgst_amount: 900,
       sgst_amount: 900,
       grand_total: 11_800,
-      deleted_at: deleted_at
+      deleted_at: Keyword.get(opts, :deleted_at)
     })
   end
 end

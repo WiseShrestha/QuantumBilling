@@ -271,6 +271,18 @@ defmodule QuantumBilling.Reports do
 
   defp sum_by(rows, fun), do: Enum.reduce(rows, 0, fn row, acc -> acc + fun.(row) end)
 
+  @ranges [
+    "This Month",
+    "Last Month",
+    "This Quarter",
+    "This Financial Year",
+    "This Year",
+    "All Time"
+  ]
+
+  @doc "The named ranges `range_bounds/2` understands."
+  def ranges, do: @ranges
+
   @doc """
   Resolves a named range to `{from, to}`, or `{nil, nil}` for "All Time".
   """

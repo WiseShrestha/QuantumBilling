@@ -60,34 +60,12 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
     end
 
     test "ignores an unknown range rather than failing", %{conn: conn} do
-      assert conn |> get(~p"/reports/export?#{[date_range: "nonsense"]}") |> response(200) =~
-               "Tax Type,"
-    end
+      conn = get(conn, ~p"/reports/export?#{[date_range: "nonsense"]}")
 
-    test "defaults to the financial year for a GST business", %{conn: conn} do
-      {fy_start, _fy_end} =
-        QuantumBilling.Compliance.financial_year(QuantumBilling.Compliance.local_date())
-
-      QuantumBilling.ApiFixtures.invoice_fixture(%{
-        invoice_number: "INV-LAST-FY",
-        invoice_date: Date.add(fy_start, -1),
-        status: "Sent"
-      })
-
-      QuantumBilling.ApiFixtures.invoice_fixture(%{
-        invoice_number: "INV-THIS-FY",
-        invoice_date: fy_start,
-        status: "Sent"
-      })
-
-      conn = get(conn, ~p"/reports/export?#{[report_type: "Sales Register"]}")
-
+      assert response(conn, 200) =~ "Tax Type,"
+      # A GST business's own default, not the calendar year.
       assert [disposition] = get_resp_header(conn, "content-disposition")
-      assert disposition =~ "gst-sales-register-this-financial-year.csv"
-
-      body = response(conn, 200)
-      assert body =~ "INV-THIS-FY"
-      refute body =~ "INV-LAST-FY"
+      assert disposition =~ "gst-tax-summary-this-financial-year.csv"
     end
 
     test "defaults to the calendar year for a VAT business", %{conn: conn} do

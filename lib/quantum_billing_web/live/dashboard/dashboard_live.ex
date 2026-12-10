@@ -229,7 +229,7 @@ defmodule QuantumBillingWeb.DashboardLive do
             class="flex-1 justify-center"
             icon="hero-receipt-percent"
             title="No tax to summarise yet"
-            description="Tax by type appears once this year has invoices."
+            description={"Tax by type appears once #{export_period(@export_range)} has invoices."}
           />
         </.card>
 
@@ -253,7 +253,7 @@ defmodule QuantumBillingWeb.DashboardLive do
             class="flex-1 justify-center"
             icon="hero-users"
             title="No clients billed yet"
-            description="Your highest-billed clients this year appear here."
+            description={"Your highest-billed clients #{export_period(@export_range)} appear here."}
           />
           <.link
             navigate={~p"/clients"}

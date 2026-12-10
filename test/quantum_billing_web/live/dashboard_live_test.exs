@@ -71,23 +71,6 @@ defmodule QuantumBillingWeb.DashboardLiveTest do
     assert :binary.match(clients, "Beta Ltd") < :binary.match(clients, "Acme Corp")
   end
 
-  test "a GST business sees and exports the current financial year", %{conn: conn} do
-    {fy_start, _fy_end} = Compliance.financial_year(Compliance.local_date())
-    insert_invoice(%{client_name: "Last Year Ltd", invoice_date: Date.add(fy_start, -1)})
-    insert_invoice(%{client_name: "This Year Ltd", invoice_date: fy_start})
-
-    {:ok, view, _html} = live(conn, ~p"/dashboard")
-
-    clients = view |> element("#dashboard-top-clients") |> render()
-    assert clients =~ "This Year Ltd"
-    refute clients =~ "Last Year Ltd"
-    assert clients =~ Reports.range_label("This Financial Year", Compliance.local_date())
-
-    assert view |> element("#export-tax-summary") |> render() =~ "this financial year"
-    assert has_element?(view, ~s(#export-tax-summary[href*="This+Financial+Year"]))
-    assert has_element?(view, ~s(#export-sales-register[href*="This+Financial+Year"]))
-  end
-
   test "a VAT business keeps the calendar year", %{conn: conn} do
     {:ok, _organization} =
       Settings.update_section(

@@ -96,12 +96,16 @@ defmodule QuantumBillingWeb.ReportsController do
     defaults = Reports.default_filters(vat?)
 
     defaults
-    |> Map.put(:date_range, param(params, "date_range", defaults.date_range))
+    |> Map.put(:date_range, known_range(param(params, "date_range", nil), defaults.date_range))
     |> Map.put(:report_type, param(params, "report_type", "All Reports"))
     |> Map.put(:client, param(params, "client", "All Clients"))
     |> Map.put(:status, param(params, "status", "All Status"))
     |> Map.put(:gstin, param(params, "gstin", ""))
   end
+
+  # An unknown range, such as a mistyped saved link, gets the business's own
+  # default rather than the calendar year.
+  defp known_range(range, default), do: if(range in Reports.ranges(), do: range, else: default)
 
   defp param(params, key, default) do
     case Map.get(params, key) do
