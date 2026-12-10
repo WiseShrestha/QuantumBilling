@@ -20,6 +20,7 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     field :frequency, :string, default: "Monthly"
     field :next_run_date, :date
     field :billing_day, :integer
+    field :month_end, :boolean, virtual: true, default: false
     field :status, :string, default: "Active"
     field :auto_send_email, :boolean, default: true
     field :items_json, :string
@@ -35,7 +36,7 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
     timestamps(type: :utc_datetime)
   end
 
-  @castable ~w(title frequency next_run_date status auto_send_email client_id items_json)a
+  @castable ~w(title frequency next_run_date status auto_send_email client_id items_json month_end)a
 
   def changeset(profile, attrs) do
     profile
@@ -49,8 +50,15 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
 
   defp set_billing_day(changeset) do
     case get_change(changeset, :next_run_date) do
-      %Date{day: day} -> put_change(changeset, :billing_day, day)
-      _unchanged_or_invalid -> changeset
+      %Date{day: day} = date ->
+        if get_field(changeset, :month_end) do
+          change(changeset, next_run_date: Date.end_of_month(date), billing_day: 31)
+        else
+          put_change(changeset, :billing_day, day)
+        end
+
+      _unchanged_or_invalid ->
+        changeset
     end
   end
 

@@ -120,6 +120,36 @@ defmodule QuantumBilling.RecurringBillingTest do
       assert {"Pin", _, ["400001"]} = List.keyfind(buyer_details, "Pin", 0)
     end
 
+    test "a new month-end profile starts on the last day of the selected month" do
+      profile =
+        profile_fixture(client_fixture(), %{next_run_date: ~D[2026-02-10], month_end: true})
+
+      assert profile.billing_day == 31
+      assert profile.next_run_date == ~D[2026-02-28]
+      assert {:ok, _} = Recurring.process_profile(profile, ~D[2026-02-28])
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-03-31]
+    end
+
+    test "catches up overdue cycles once, using their scheduled dates" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
+
+      assert {:ok, %{invoice_date: ~D[2026-03-31]}} =
+               Recurring.process_profile(profile, ~D[2026-04-01])
+
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-04-30]
+      assert {:skip, :not_due} = Recurring.process_profile(profile, ~D[2026-04-01])
+
+      dates = [~D[2026-01-31], ~D[2026-02-28], ~D[2026-03-31]]
+      invoices = Invoices.list_invoices()
+
+      assert Enum.sort(Enum.map(invoices, & &1.invoice_date), Date) == dates
+
+      for row <- invoices do
+        invoice = Invoices.get_invoice!(row.id)
+        assert invoice.remarks =~ "Period: #{Calendar.strftime(invoice.invoice_date, "%d %b %Y")}"
+      end
+    end
+
     test "skips a profile whose schedule has already moved on" do
       client = client_fixture()
 
@@ -203,14 +233,14 @@ defmodule QuantumBilling.RecurringBillingTest do
                Recurring.get_profile!(profile.id)
     end
 
-    test "a stale run cannot bill the same cycle again when the next run is also due" do
+    test "a stale run cannot repeat a completed catch-up" do
       profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
       today = ~D[2026-04-01]
 
       assert {:ok, _invoice} = Recurring.process_profile(profile, today)
-      assert {:skip, :schedule_changed} = Recurring.process_profile(profile, today)
-      assert [_invoice] = Invoices.list_invoices()
-      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-02-28]
+      assert {:skip, :not_due} = Recurring.process_profile(profile, today)
+      assert length(Invoices.list_invoices()) == 3
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-04-30]
     end
 
     test "skips a paused profile" do

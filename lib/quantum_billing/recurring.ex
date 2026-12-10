@@ -245,7 +245,7 @@ defmodule QuantumBilling.Recurring do
   end
 
   @doc """
-  Issues a profile's invoice and advances its schedule: `{:ok, inv}`, `{:skip, reason}` or `{:error, reason}`.
+  Issues all due cycles and advances the schedule. Returns the latest invoice, a skip, or an error.
   """
   def process_profile(%RecurringProfile{} = profile, today \\ Compliance.local_date()) do
     # Re-read under the lock so two runs cannot bill the same cycle or
@@ -253,17 +253,17 @@ defmodule QuantumBilling.Recurring do
     result =
       Repo.transact(fn ->
         with {:ok, current} <- lock_due_profile(profile, today),
-             {:ok, invoice} <-
-               Invoices.create_invoice(invoice_attrs(current, current.client, today)),
-             {:ok, _saved} <- advance_profile(current) do
-          {:ok, {current, invoice}}
+             {:ok, invoices, next_date} <- issue_due_cycles(current, today, []),
+             {:ok, _saved} <-
+               current |> Ecto.Changeset.change(next_run_date: next_date) |> Repo.update() do
+          {:ok, {current, invoices}}
         end
       end)
 
     case result do
-      {:ok, {current, invoice}} ->
-        maybe_queue_email(current, current.client, invoice)
-        {:ok, invoice}
+      {:ok, {current, invoices}} ->
+        Enum.each(invoices, &maybe_queue_email(current, current.client, &1))
+        {:ok, List.last(invoices)}
 
       {:error, {:skip, reason}} ->
         {:skip, reason}
@@ -294,9 +294,17 @@ defmodule QuantumBilling.Recurring do
     end
   end
 
-  defp advance_profile(profile) do
-    next = advance_date(profile.next_run_date, profile.frequency, profile.billing_day)
-    profile |> Ecto.Changeset.change(next_run_date: next) |> Repo.update()
+  defp issue_due_cycles(profile, today, invoices) do
+    date = profile.next_run_date
+
+    if Date.after?(date, today) do
+      {:ok, Enum.reverse(invoices), date}
+    else
+      with {:ok, invoice} <- Invoices.create_invoice(invoice_attrs(profile, profile.client, date)) do
+        next = advance_date(date, profile.frequency, profile.billing_day)
+        issue_due_cycles(%{profile | next_run_date: next}, today, [invoice | invoices])
+      end
+    end
   end
 
   # Queued, not sent: a mail failure must not roll back the billing.
@@ -317,7 +325,7 @@ defmodule QuantumBilling.Recurring do
 
   defp maybe_queue_email(_profile, _client, _invoice), do: :ok
 
-  defp invoice_attrs(%RecurringProfile{} = profile, client, today) do
+  defp invoice_attrs(%RecurringProfile{} = profile, client, cycle_date) do
     %{
       client_id: client.id,
       client_name: client.name,
@@ -328,9 +336,11 @@ defmodule QuantumBilling.Recurring do
       client_city: client.billing_city,
       client_pincode: client.billing_pin,
       place_of_supply: client.billing_state,
-      invoice_date: today,
-      due_date: Date.add(today, client.payment_terms_days || 30),
-      remarks: "Generated automatically from recurring profile: #{profile.title}",
+      invoice_date: cycle_date,
+      due_date: Date.add(cycle_date, client.payment_terms_days || 30),
+      remarks:
+        "Generated automatically from recurring profile: #{profile.title}\n" <>
+          "Period: #{Calendar.strftime(cycle_date, "%d %b %Y")}",
       items: items(profile),
       custom_fields: carried_fields(profile),
       custom_fields_system: true
