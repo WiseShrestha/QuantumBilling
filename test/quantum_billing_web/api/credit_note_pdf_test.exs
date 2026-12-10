@@ -130,6 +130,58 @@ defmodule QuantumBillingWeb.API.CreditNotePDFTest do
     assert html =~ "Tax payable on reverse charge basis: Yes"
   end
 
+  test "legacy VAT notes use their saved reverse-charge category" do
+    invoice =
+      invoice_with_client(%{
+        tax_regime: "vat",
+        reverse_charge: true,
+        taxable_value: 10_000,
+        grand_total: 10_000,
+        tax_breakdown: [
+          %{
+            "name" => "Reverse charge",
+            "category" => "reverse_charge",
+            "rate_bp" => 0,
+            "taxable" => 10_000,
+            "tax" => 0
+          }
+        ]
+      })
+
+    {:ok, note} = CreditNotes.create_credit_note_for_invoice(invoice, %{"grand_total" => "5.00"})
+    note |> Ecto.Changeset.change(tax_snapshot: nil) |> Repo.update!()
+    invoice |> Ecto.Changeset.change(reverse_charge: false) |> Repo.update!()
+    html = note.id |> CreditNotes.get_listed_credit_note() |> CreditNoteDocument.html()
+
+    assert html =~ "Reverse charge: the customer is to account for the VAT."
+  end
+
+  test "backup preview and restore validate stored note tax snapshots" do
+    alias QuantumBilling.Backup
+
+    {:ok, note} =
+      CreditNotes.create_credit_note_for_invoice(invoice_with_client(), %{"grand_total" => "5.00"})
+
+    backup = Backup.export_json() |> Jason.decode!()
+    assert {:ok, _} = Backup.preview_json(Jason.encode!(backup))
+
+    for snapshot <- [%{"reverse_charge" => "false"}, %{"reverse_charge" => false, "igst" => 1.5}] do
+      invalid = put_in(backup, ["credit_notes", Access.at(0), "tax_snapshot"], snapshot)
+
+      assert {:error, {:invalid_backup, diagnostics}} =
+               Backup.preview_json(Jason.encode!(invalid))
+
+      assert "credit_notes[1].tax_snapshot: invalid type" in diagnostics
+
+      assert {:error, "credit_notes[1].tax_snapshot: invalid type"} =
+               Backup.restore_json(Jason.encode!(invalid))
+    end
+
+    legacy = put_in(backup, ["credit_notes", Access.at(0), "tax_snapshot"], nil)
+    assert {:ok, _} = Backup.preview_json(Jason.encode!(legacy))
+    assert CreditNotes.get_listed_credit_note(note.id).tax_snapshot == note.tax_snapshot
+  end
+
   test "uses the same access and visibility as JSON detail" do
     {writer, _} = api_key_fixture(["credit_notes:write"])
     {reader, _} = api_key_fixture(["credit_notes:read"])

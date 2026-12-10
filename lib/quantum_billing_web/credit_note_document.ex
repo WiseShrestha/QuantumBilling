@@ -46,8 +46,13 @@ defmodule QuantumBillingWeb.CreditNoteDocument do
   defp present(value) when value in [nil, ""], do: nil
   defp present(value), do: value
 
-  defp reverse_charge?(%CreditNote{tax_snapshot: %{"reverse_charge" => reverse_charge?}}),
-    do: reverse_charge?
+  defp reverse_charge?(%CreditNote{tax_snapshot: %{"reverse_charge" => reverse_charge?}})
+       when is_boolean(reverse_charge?),
+       do: reverse_charge?
+
+  defp reverse_charge?(%CreditNote{tax_regime: "vat", tax_breakdown: [_ | _] = rows}) do
+    Enum.all?(rows, &match?(%{"category" => "reverse_charge"}, &1))
+  end
 
   # Older GST notes only record a separately payable amount. Its presence is
   # evidence of reverse charge; the current invoice cannot certify old values.
