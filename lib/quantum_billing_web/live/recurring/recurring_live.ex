@@ -97,7 +97,9 @@ defmodule QuantumBillingWeb.RecurringLive do
         {:noreply,
          assign(socket,
            editing_profile_id: profile.id,
-           form: to_form(Recurring.change_profile(profile)),
+           # A billing day of 31 is always the month's last day.
+           form:
+             to_form(Recurring.change_profile(%{profile | month_end: profile.billing_day == 31})),
            show_modal: true
          )}
     end
@@ -105,12 +107,14 @@ defmodule QuantumBillingWeb.RecurringLive do
 
   def handle_event(
         "reschedule",
-        %{"recurring_profile" => %{"next_run_date" => date}},
+        %{"recurring_profile" => %{"next_run_date" => date} = params},
         %{assigns: %{editing_profile_id: id}} = socket
       )
       when is_integer(id) do
+    month_end = params["month_end"] == "true"
+
     with %{} = profile <- Recurring.get_profile(id),
-         {:ok, _profile} <- Recurring.reschedule(profile, date) do
+         {:ok, _profile} <- Recurring.reschedule(profile, date, month_end: month_end) do
       {:noreply,
        socket
        |> put_flash(:info, "Next run date updated.")
@@ -357,8 +361,14 @@ defmodule QuantumBillingWeb.RecurringLive do
             class="space-y-3"
           >
             <.input field={@form[:next_run_date]} type="date" label="Next run date" required />
+            <.input
+              field={@form[:month_end]}
+              id="recurring-schedule-month-end"
+              type="checkbox"
+              label="Bill on the last day of the month"
+            />
             <p class="text-xs text-base-content/70">
-              Saving sets the billing day for future runs to this date's day, even if the date is unchanged. In shorter months, billing runs on the last day.
+              Saving sets the billing day for future runs to this date's day, even if the date is unchanged. In shorter months, billing runs on the last day. With the last day selected, billing moves to the end of the chosen month and stays on month-end.
             </p>
             <div class="flex justify-end gap-2 pt-4 border-t border-base-200">
               <button

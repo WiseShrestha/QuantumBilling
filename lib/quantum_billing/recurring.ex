@@ -17,6 +17,7 @@ defmodule QuantumBilling.Recurring do
   alias QuantumBilling.CustomFields
   alias QuantumBilling.InvoiceNotifier
   alias QuantumBilling.Invoices
+  alias QuantumBilling.Notifications
   alias QuantumBilling.Paging
   alias QuantumBilling.Recurring.RecurringProfile
   alias QuantumBilling.Repo
@@ -144,10 +145,17 @@ defmodule QuantumBilling.Recurring do
 
   The day is set even when the date is unchanged: saving the clamped
   28 February of a profile billed on the 31st moves it to the 28th, as the
-  Change date dialog says.
+  Change date dialog says. With `month_end: true` the profile bills on the
+  last day of each month, starting at the end of the chosen date's month.
   """
-  def reschedule(%RecurringProfile{} = profile, next_run_date) do
-    changeset = RecurringProfile.reschedule_changeset(profile, next_run_date)
+  def reschedule(%RecurringProfile{} = profile, next_run_date, opts \\ []) do
+    changeset =
+      RecurringProfile.reschedule_changeset(
+        profile,
+        next_run_date,
+        Keyword.get(opts, :month_end, false)
+      )
+
     changes = Audit.changes(changeset)
 
     changeset
@@ -169,7 +177,7 @@ defmodule QuantumBilling.Recurring do
     |> audited(:bin_recurring_profile, opts)
   end
 
-  @doc "Restores a profile. If overdue, it bills once on the next sweep."
+  @doc "Restores a profile. If overdue, the next sweep bills every missed cycle."
   def restore_profile(%RecurringProfile{} = profile, opts \\ []) do
     profile
     |> RecurringProfile.restore_changeset()
@@ -263,6 +271,7 @@ defmodule QuantumBilling.Recurring do
     case result do
       {:ok, {current, invoices}} ->
         Enum.each(invoices, &maybe_queue_email(current, current.client, &1))
+        notify_catch_up(current, invoices)
         {:ok, List.last(invoices)}
 
       {:error, {:skip, reason}} ->
@@ -300,12 +309,39 @@ defmodule QuantumBilling.Recurring do
     if Date.after?(date, today) do
       {:ok, Enum.reverse(invoices), date}
     else
-      with {:ok, invoice} <- Invoices.create_invoice(invoice_attrs(profile, profile.client, date)) do
-        next = advance_date(date, profile.frequency, profile.billing_day)
+      next = advance_date(date, profile.frequency, profile.billing_day)
+
+      with {:ok, invoice} <-
+             Invoices.create_invoice(invoice_attrs(profile, profile.client, date, next)) do
         issue_due_cycles(%{profile | next_run_date: next}, today, [invoice | invoices])
       end
     end
   end
+
+  defp period_text(first, last),
+    do: "#{Calendar.strftime(first, "%d %b %Y")} to #{Calendar.strftime(last, "%d %b %Y")}"
+
+  # One run billing several cycles means the server was down or the profile
+  # was paused or binned, so the owner should look at the backdated invoices.
+  # Result ignored: a failed notification must not undo the billing.
+  defp notify_catch_up(%RecurringProfile{} = profile, [first | _] = invoices)
+       when length(invoices) > 1 do
+    last = List.last(invoices)
+
+    Notifications.notify(%{
+      kind: "invoice",
+      severity: "warning",
+      title: "#{length(invoices)} missed cycles billed for #{profile.title}",
+      body:
+        "Draft invoices dated #{Calendar.strftime(first.invoice_date, "%d %b %Y")} to " <>
+          "#{Calendar.strftime(last.invoice_date, "%d %b %Y")} for #{first.client_name}. " <>
+          "Review them before filing.",
+      path: "/invoices",
+      dedupe_key: "recurring_catch_up:#{profile.id}:#{last.invoice_date}"
+    })
+  end
+
+  defp notify_catch_up(_profile, _invoices), do: :ok
 
   # Queued, not sent: a mail failure must not roll back the billing.
   defp maybe_queue_email(%RecurringProfile{auto_send_email: true}, client, invoice) do
@@ -325,7 +361,8 @@ defmodule QuantumBilling.Recurring do
 
   defp maybe_queue_email(_profile, _client, _invoice), do: :ok
 
-  defp invoice_attrs(%RecurringProfile{} = profile, client, cycle_date) do
+  # The cycle runs from its own date to the day before the next one.
+  defp invoice_attrs(%RecurringProfile{} = profile, client, cycle_date, next_date) do
     %{
       client_id: client.id,
       client_name: client.name,
@@ -340,7 +377,7 @@ defmodule QuantumBilling.Recurring do
       due_date: Date.add(cycle_date, client.payment_terms_days || 30),
       remarks:
         "Generated automatically from recurring profile: #{profile.title}\n" <>
-          "Period: #{Calendar.strftime(cycle_date, "%d %b %Y")}",
+          "Period: #{period_text(cycle_date, Date.add(next_date, -1))}",
       items: items(profile),
       custom_fields: carried_fields(profile),
       custom_fields_system: true

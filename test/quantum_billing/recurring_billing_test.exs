@@ -6,6 +6,7 @@ defmodule QuantumBilling.RecurringBillingTest do
   alias QuantumBilling.EInvoice
   alias QuantumBilling.Invoices
   alias QuantumBilling.Mail
+  alias QuantumBilling.Notifications
   alias QuantumBilling.Recurring
   alias QuantumBilling.Recurring.RecurringProfile
   alias QuantumBilling.Settings
@@ -49,6 +50,10 @@ defmodule QuantumBilling.RecurringBillingTest do
       )
 
     profile
+  end
+
+  defp catch_up_notifications do
+    Enum.filter(Notifications.recent(), &(&1.title =~ "missed cycles"))
   end
 
   describe "advance_date/2" do
@@ -139,15 +144,60 @@ defmodule QuantumBilling.RecurringBillingTest do
       assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-04-30]
       assert {:skip, :not_due} = Recurring.process_profile(profile, ~D[2026-04-01])
 
-      dates = [~D[2026-01-31], ~D[2026-02-28], ~D[2026-03-31]]
+      periods = %{
+        ~D[2026-01-31] => "Period: 31 Jan 2026 to 27 Feb 2026",
+        ~D[2026-02-28] => "Period: 28 Feb 2026 to 30 Mar 2026",
+        ~D[2026-03-31] => "Period: 31 Mar 2026 to 29 Apr 2026"
+      }
+
       invoices = Invoices.list_invoices()
 
-      assert Enum.sort(Enum.map(invoices, & &1.invoice_date), Date) == dates
+      assert Enum.sort(Enum.map(invoices, & &1.invoice_date), Date) ==
+               Enum.sort(Map.keys(periods), Date)
 
       for row <- invoices do
         invoice = Invoices.get_invoice!(row.id)
-        assert invoice.remarks =~ "Period: #{Calendar.strftime(invoice.invoice_date, "%d %b %Y")}"
+        assert invoice.remarks =~ Map.fetch!(periods, invoice.invoice_date)
       end
+
+      assert [warning] = catch_up_notifications()
+      assert warning.severity == "warning"
+      assert warning.title == "3 missed cycles billed for Monthly Retainer"
+      assert warning.body =~ "31 Jan 2026 to 31 Mar 2026"
+    end
+
+    test "a run that bills one cycle posts no catch-up notice" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-31]})
+
+      assert {:ok, invoice} = Recurring.process_profile(profile, ~D[2026-01-31])
+      assert Invoices.get_invoice!(invoice.id).remarks =~ "Period: 31 Jan 2026 to 27 Feb 2026"
+      assert catch_up_notifications() == []
+    end
+
+    test "reactivating a paused profile bills the cycles missed while paused" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-15]})
+      assert {:ok, paused} = Recurring.update_profile(profile, %{status: "Paused"})
+      assert Recurring.process_due_profiles(~D[2026-03-20]) == []
+
+      assert {:ok, resumed} = Recurring.update_profile(paused, %{status: "Active"})
+      assert {:ok, _invoice} = Recurring.process_profile(resumed, ~D[2026-03-20])
+
+      assert ~w(2026-01-15 2026-02-15 2026-03-15) ==
+               Invoices.list_invoices()
+               |> Enum.map(&Date.to_iso8601(&1.invoice_date))
+               |> Enum.sort()
+
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-04-15]
+    end
+
+    test "rescheduling with month-end bills on the last day from the chosen month" do
+      profile = profile_fixture(client_fixture(), %{next_run_date: ~D[2026-01-15]})
+
+      assert {:ok, %RecurringProfile{next_run_date: ~D[2026-02-28], billing_day: 31} = moved} =
+               Recurring.reschedule(profile, "2026-02-10", month_end: true)
+
+      assert {:ok, _invoice} = Recurring.process_profile(moved, ~D[2026-02-28])
+      assert Recurring.get_profile!(profile.id).next_run_date == ~D[2026-03-31]
     end
 
     test "skips a profile whose schedule has already moved on" do

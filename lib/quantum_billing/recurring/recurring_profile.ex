@@ -64,15 +64,20 @@ defmodule QuantumBilling.Recurring.RecurringProfile do
 
   @doc """
   Changes only the next run date, and always takes the billing day from it,
-  even when the date itself is unchanged.
+  even when the date itself is unchanged. `month_end` moves the date to the
+  end of its month and bills on the last day from then on.
   """
-  def reschedule_changeset(profile, next_run_date) do
+  def reschedule_changeset(profile, next_run_date, month_end \\ false) do
     changeset =
       profile
       |> cast(%{next_run_date: next_run_date}, [:next_run_date])
       |> validate_required([:next_run_date])
 
     case changeset do
+      %{valid?: true} when month_end ->
+        date = Date.end_of_month(get_field(changeset, :next_run_date))
+        changeset |> put_change(:next_run_date, date) |> put_change(:billing_day, 31)
+
       %{valid?: true} ->
         put_change(changeset, :billing_day, get_field(changeset, :next_run_date).day)
 
