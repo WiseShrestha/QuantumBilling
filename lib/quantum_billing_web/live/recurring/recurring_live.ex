@@ -27,6 +27,14 @@ defmodule QuantumBillingWeb.RecurringLive do
      |> load_profiles()}
   end
 
+  defp status_message(%{next_run_date: before}, %{status: "Active", next_run_date: next})
+       when before != next do
+    "Profile reactivated. Billing resumes on #{Calendar.strftime(next, "%d %b %Y")}; " <>
+      "the cycles missed while it was paused were skipped."
+  end
+
+  defp status_message(_profile, %{status: status}), do: "Profile status updated to #{status}."
+
   defp load_profiles(socket) do
     %{rows: rows, page: page, has_next?: has_next} =
       Recurring.page(page: socket.assigns.page, per_page: socket.assigns.per_page)
@@ -131,10 +139,10 @@ defmodule QuantumBillingWeb.RecurringLive do
   def handle_event("toggle_status", %{"id" => id}, socket) do
     with %{} = profile <- Recurring.get_profile(id),
          new_status = if(profile.status == "Active", do: "Paused", else: "Active"),
-         {:ok, _updated} <- Recurring.update_profile(profile, %{status: new_status}) do
+         {:ok, updated} <- Recurring.update_profile(profile, %{status: new_status}) do
       {:noreply,
        socket
-       |> put_flash(:info, "Profile status updated to #{new_status}.")
+       |> put_flash(:info, status_message(profile, updated))
        |> load_profiles()}
     else
       nil ->

@@ -116,28 +116,68 @@ defmodule QuantumBilling.Recurring do
   @doc """
   Updates a recurring profile. Pausing and resuming are logged as such; a
   save that changes nothing is not logged.
-  """
-  def update_profile(%RecurringProfile{} = profile, attrs) do
-    changeset = RecurringProfile.changeset(profile, attrs)
-    changes = Audit.changes(changeset, summarize: [:items_json])
 
+  Reactivating a paused profile skips the cycles that fell due while it was
+  paused: an overdue next run date moves to the first billing date on or
+  after `today`, keeping the billing day. A save that also sets the date
+  keeps the date it sets.
+  """
+  def update_profile(%RecurringProfile{} = profile, attrs, today \\ Compliance.local_date()) do
+    changeset = RecurringProfile.changeset(profile, attrs)
+
+    # Decided before skipping, so a resume that moves the date is still a resume.
     action =
-      case changes do
-        %{"status" => %{"to" => "Paused"}} when map_size(changes) == 1 ->
+      case Audit.changes(changeset, summarize: [:items_json]) do
+        %{"status" => %{"to" => "Paused"}} = requested when map_size(requested) == 1 ->
           :recurring_profile_paused
 
-        %{"status" => %{"to" => "Active"}} when map_size(changes) == 1 ->
+        %{"status" => %{"to" => "Active"}} = requested when map_size(requested) == 1 ->
           :recurring_profile_resumed
 
         _other ->
           :recurring_profile_updated
       end
 
+    changeset = skip_paused_cycles(changeset, today)
+    changes = Audit.changes(changeset, summarize: [:items_json])
+
     changeset
     |> Repo.update()
     |> Audit.record(action, "RecurringProfile", fn updated ->
       if changes == %{}, do: :skip, else: [changes: changes] ++ audit_opts(updated)
     end)
+  end
+
+  defp skip_paused_cycles(%Ecto.Changeset{data: %{status: "Paused"}} = changeset, today) do
+    with "Active" <- Ecto.Changeset.get_change(changeset, :status),
+         nil <- Ecto.Changeset.get_change(changeset, :next_run_date),
+         %Date{} = date <- Ecto.Changeset.get_field(changeset, :next_run_date),
+         true <- Date.before?(date, today) do
+      frequency = Ecto.Changeset.get_field(changeset, :frequency)
+      billing_day = Ecto.Changeset.get_field(changeset, :billing_day) || date.day
+
+      Ecto.Changeset.put_change(
+        changeset,
+        :next_run_date,
+        first_cycle_from(date, frequency, billing_day, today)
+      )
+    else
+      _not_an_overdue_reactivation -> changeset
+    end
+  end
+
+  defp skip_paused_cycles(changeset, _today), do: changeset
+
+  defp first_cycle_from(date, frequency, billing_day, today) do
+    if Date.before?(date, today),
+      do:
+        first_cycle_from(
+          advance_date(date, frequency, billing_day),
+          frequency,
+          billing_day,
+          today
+        ),
+      else: date
   end
 
   @doc """

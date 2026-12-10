@@ -173,6 +173,20 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
     assert html =~ "Active"
   end
 
+  test "reactivating an overdue paused profile skips the missed cycles", %{conn: conn} do
+    profile = profile(client(), %{"next_run_date" => "2026-01-15", "auto_send_email" => false})
+    {:ok, _paused} = Recurring.update_profile(profile, %{status: "Paused"})
+    {:ok, view, _html} = live(conn, ~p"/recurring")
+
+    html = render_click(view, "toggle_status", %{"id" => to_string(profile.id)})
+    assert html =~ "Billing resumes on"
+
+    resumed = Recurring.get_profile!(profile.id)
+    assert resumed.status == "Active"
+    assert resumed.next_run_date.day == 15
+    refute Date.before?(resumed.next_run_date, QuantumBilling.Compliance.local_date())
+  end
+
   test "deleting a profile moves it to the Bin", %{conn: conn} do
     client = client()
     profile = profile(client, %{"title" => "Doomed retainer"})
