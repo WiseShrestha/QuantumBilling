@@ -15,8 +15,8 @@ defmodule QuantumBillingWeb.InvoiceDoc.PDF do
   @doc """
   Renders `html` to a PDF binary.
 
-  Returns `{:ok, pdf}` or `{:error, reason}`: `:no_renderer`, `:timeout` or
-  `{:exit, status, output}`. Option: `:timeout` in ms (default 20,000).
+  Returns `{:ok, pdf}` or `{:error, reason}` for setup, renderer or output failures.
+  Option: `:timeout` in ms (default 20,000).
   """
   def render(html, opts \\ []) when is_binary(html) do
     case executable() do
@@ -29,25 +29,24 @@ defmodule QuantumBillingWeb.InvoiceDoc.PDF do
         directory =
           Path.join(System.tmp_dir!(), "qb-pdf-#{System.unique_integer([:positive])}")
 
-        File.mkdir_p!(directory)
+        with :ok <- File.mkdir_p(directory) do
+          try do
+            source = Path.join(directory, "invoice.html")
+            output = Path.join(directory, "invoice.pdf")
 
-        try do
-          source = Path.join(directory, "invoice.html")
-          output = Path.join(directory, "invoice.pdf")
-          # The policy precedes any document content, including subresources.
-          # Keep standards mode and allow the embedded invoice fonts and images.
-          policy =
-            ~s(<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'">)
+            # Keep standards mode and apply the policy before any subresources.
+            policy =
+              ~s(<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'">)
 
-          document = String.replace(html, ~r/\A\s*<!doctype html>/i, "")
-          File.write!(source, ["<!doctype html>", policy, document])
+            document = String.replace(html, ~r/\A\s*<!doctype html>/i, "")
 
-          case run(binary, source, output, directory, timeout) do
-            :ok -> read_output(output)
-            {:error, reason} -> {:error, reason}
+            with :ok <- File.write(source, ["<!doctype html>", policy, document]),
+                 :ok <- run(binary, source, output, directory, timeout) do
+              read_output(output)
+            end
+          after
+            File.rm_rf(directory)
           end
-        after
-          File.rm_rf(directory)
         end
     end
   end
@@ -87,14 +86,14 @@ defmodule QuantumBillingWeb.InvoiceDoc.PDF do
       "file://" <> source
     ]
 
-    task =
-      Task.async(fn ->
-        System.cmd(binary, arguments, stderr_to_stdout: true)
-      end)
+    task = Task.async(fn -> launch(binary, arguments) end)
 
     case Task.yield(task, timeout) || Task.shutdown(task, :brutal_kill) do
       {:ok, {_output, 0}} ->
         :ok
+
+      {:ok, {:error, reason}} ->
+        {:error, {:launch_failed, reason}}
 
       {:ok, {output, status}} ->
         {:error, {:exit, status, String.slice(output, 0, 500)}}
@@ -103,6 +102,12 @@ defmodule QuantumBillingWeb.InvoiceDoc.PDF do
         Logger.error("[PDF] #{binary} did not finish within #{timeout}ms")
         {:error, :timeout}
     end
+  end
+
+  defp launch(binary, arguments) do
+    System.cmd(binary, arguments, stderr_to_stdout: true)
+  rescue
+    error in ErlangError -> {:error, error.original}
   end
 
   defp read_output(path) do
