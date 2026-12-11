@@ -1,6 +1,8 @@
 defmodule QuantumBilling.Payments.NoteBalanceTest do
   use QuantumBilling.DataCase, async: false
 
+  alias QuantumBilling.AccountsFixtures
+  alias QuantumBilling.Audit.AuditLog
   alias QuantumBilling.Backup
   alias QuantumBilling.Clients.Client
   alias QuantumBilling.CreditNotes
@@ -101,7 +103,7 @@ defmodule QuantumBilling.Payments.NoteBalanceTest do
 
     assert %InvoicePayment{
              amount: 94_400,
-             method: "external",
+             method: "other",
              reference: "local-settlement",
              inferred: false
            } = Repo.get_by!(InvoicePayment, invoice_id: invoice.id)
@@ -157,6 +159,11 @@ defmodule QuantumBilling.Payments.NoteBalanceTest do
 
     assert Repo.reload!(other_sale).status == other_sale.status
 
+    audit =
+      Repo.get_by!(AuditLog, action: "payment_rejected", resource_id: to_string(other_sale.id))
+
+    assert audit.details["reason"] == "duplicate_payment"
+
     assert [%InvoicePayment{invoice_id: id, amount: 118_000, currency: "INR"}] =
              Repo.all(InvoicePayment)
 
@@ -166,16 +173,22 @@ defmodule QuantumBilling.Payments.NoteBalanceTest do
   test "restores the ledger and backfills backups from before it existed" do
     paid = invoice(%{"0" => bolts("Pcs", "1", "1000")}, %{})
     legacy_paid = invoice(%{"0" => bolts("Pcs", "1", "1000")}, %{})
-    {:ok, _} = Payments.record_payment(paid, "cash-001", paid.grand_total)
+    actor_id = AccountsFixtures.user_fixture().id
+
+    {:ok, _} =
+      Payments.record_payment(paid, "cash-001", paid.grand_total,
+        user_id: actor_id,
+        payment_method: "cash"
+      )
 
     legacy_paid
-    |> Ecto.Changeset.change(status: "Paid", razorpay_payment_id: "old-ref")
+    |> Ecto.Changeset.change(status: "Paid", razorpay_payment_id: "pay_historical")
     |> Repo.update!()
 
     data = Jason.decode!(Backup.export_json())
     assert {:ok, %{invoice_payments: 1}} = Backup.restore_json(Jason.encode!(data))
 
-    assert %InvoicePayment{reference: "cash-001", method: "external"} =
+    assert %InvoicePayment{reference: "cash-001", method: "cash", actor_id: ^actor_id} =
              Repo.get_by!(InvoicePayment, invoice_id: paid.id)
 
     assert {:ok, %{invoice_payments: 2}} =
@@ -183,7 +196,7 @@ defmodule QuantumBilling.Payments.NoteBalanceTest do
 
     assert %InvoicePayment{
              amount: 118_000,
-             reference: "old-ref",
+             provider_payment_id: "pay_historical",
              inferred: true,
              paid_on: nil,
              method: nil

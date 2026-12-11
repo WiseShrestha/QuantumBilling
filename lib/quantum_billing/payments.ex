@@ -248,7 +248,8 @@ defmodule QuantumBilling.Payments do
           payment_id,
           :razorpay,
           [],
-          &verify_payment(&1, received, payment_id)
+          &verify_payment(&1, received, payment_id),
+          received
         )
 
       nil ->
@@ -269,7 +270,8 @@ defmodule QuantumBilling.Payments do
         payment_id,
         :razorpay,
         [],
-        &verify_payment(&1, received, payment_id)
+        &verify_payment(&1, received, payment_id),
+        received
       )
     else
       _not_found -> {:error, :invoice_not_found}
@@ -472,8 +474,8 @@ defmodule QuantumBilling.Payments do
     settle_payment(invoice, payment_id, :manual, audit_opts, fn _current -> :ok end)
   end
 
-  defp settle_payment(invoice, payment_id, source, audit_opts, verify) do
-    payment = ledger_attributes(source, payment_id, audit_opts[:user_id])
+  defp settle_payment(invoice, payment_id, source, audit_opts, verify, received \\ nil) do
+    payment = ledger_attributes(source, payment_id, audit_opts)
 
     case mark_paid(invoice, payment_id, payment, verify) do
       {:ok, {:rejected, reason}} ->
@@ -481,6 +483,9 @@ defmodule QuantumBilling.Payments do
 
       {:ok, {:already_paid, current}} ->
         {:ok, current}
+
+      {:error, :duplicate_payment} when source == :razorpay ->
+        reject_payment(invoice, :duplicate_payment, received, payment_id)
 
       {:ok, updated} ->
         amount = settled_amount(updated)
@@ -534,16 +539,20 @@ defmodule QuantumBilling.Payments do
     end
   end
 
-  defp ledger_attributes(:razorpay, payment_id, _actor_id) do
+  defp ledger_attributes(:razorpay, payment_id, _audit_opts) do
     %{method: "razorpay", provider_payment_id: payment_id}
   end
 
-  defp ledger_attributes(:external, "ext:" <> reference, actor_id) do
-    %{method: "external", reference: reference, actor_id: actor_id}
+  defp ledger_attributes(:external, "ext:" <> reference, audit_opts) do
+    %{
+      method: Keyword.get(audit_opts, :payment_method, "other"),
+      reference: reference,
+      actor_id: audit_opts[:user_id]
+    }
   end
 
-  defp ledger_attributes(:manual, reference, actor_id) do
-    %{method: "manual", reference: reference, actor_id: actor_id}
+  defp ledger_attributes(:manual, reference, audit_opts) do
+    %{method: "other", reference: reference, actor_id: audit_opts[:user_id]}
   end
 
   # CreditNotes takes the same invoice lock before it inserts a note, so

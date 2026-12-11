@@ -8,6 +8,8 @@ defmodule QuantumBilling.Payments.InvoicePayment do
   alias QuantumBilling.Invoices.Invoice
   alias QuantumBilling.Repo
 
+  @methods ~w(razorpay bank_transfer upi cash cheque tds other)
+
   schema "invoice_payments" do
     belongs_to :invoice, Invoice
     field :amount, :integer
@@ -22,6 +24,8 @@ defmodule QuantumBilling.Payments.InvoicePayment do
     timestamps(type: :utc_datetime)
   end
 
+  def methods, do: @methods
+
   def insert_settlement(%Invoice{} = invoice, attrs) do
     %__MODULE__{
       invoice_id: invoice.id,
@@ -29,6 +33,9 @@ defmodule QuantumBilling.Payments.InvoicePayment do
       currency: invoice.currency || "INR"
     }
     |> change(attrs)
+    |> validate_required(:method)
+    |> validate_inclusion(:method, @methods)
+    |> check_constraint(:method, name: :invoice_payments_valid_method)
     |> unique_constraint(:provider_payment_id)
     |> Repo.insert()
   end
@@ -44,7 +51,22 @@ defmodule QuantumBilling.Payments.InvoicePayment do
           invoice_id: invoice.id,
           amount: coalesce(invoice.settled_amount, coalesce(invoice.grand_total, 0)),
           currency: coalesce(invoice.currency, "INR"),
-          reference: invoice.razorpay_payment_id,
+          reference:
+            fragment(
+              "CASE WHEN left(?, 4) = 'pay_' AND row_number() OVER (PARTITION BY ? ORDER BY ?) = 1 THEN NULL ELSE ? END",
+              invoice.razorpay_payment_id,
+              invoice.razorpay_payment_id,
+              invoice.id,
+              invoice.razorpay_payment_id
+            ),
+          provider_payment_id:
+            fragment(
+              "CASE WHEN left(?, 4) = 'pay_' AND row_number() OVER (PARTITION BY ? ORDER BY ?) = 1 THEN ? END",
+              invoice.razorpay_payment_id,
+              invoice.razorpay_payment_id,
+              invoice.id,
+              invoice.razorpay_payment_id
+            ),
           inferred: true,
           inserted_at: ^now,
           updated_at: ^now

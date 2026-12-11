@@ -172,7 +172,7 @@ defmodule QuantumBilling.Backup do
   @compliance_filing_fields ~w(id type period_key filed_on arn note inserted_at)a
 
   @invoice_payment_fields ~w(id invoice_id amount currency paid_on method reference
-                             provider_payment_id note inferred inserted_at)a
+                             provider_payment_id note actor_id inferred inserted_at)a
 
   # Parents before children, so foreign keys resolve on restore.
   @sections [

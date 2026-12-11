@@ -26,13 +26,27 @@ defmodule QuantumBilling.Repo.TenantMigrations.CreateInvoicePayments do
              check: "amount >= 0"
            )
 
+    create constraint(:invoice_payments, :invoice_payments_valid_method,
+             check:
+               "CASE WHEN method IS NULL THEN inferred ELSE method IN ('razorpay', 'bank_transfer', 'upi', 'cash', 'cheque', 'tds', 'other') END"
+           )
+
+    # Preserve every old reference, but reserve each historical gateway ID once.
+    # The oldest invoice wins if old data reused an ID across invoices.
     execute("""
+    WITH paid AS (
+      SELECT *, left(razorpay_payment_id, 4) = 'pay_' AND
+        row_number() OVER (PARTITION BY razorpay_payment_id ORDER BY id) = 1 AS gateway_id
+      FROM "#{prefix()}".invoices
+      WHERE status = 'Paid'
+    )
     INSERT INTO "#{prefix()}".invoice_payments
-      (invoice_id, amount, currency, reference, inferred, inserted_at, updated_at)
+      (invoice_id, amount, currency, reference, provider_payment_id, inferred, inserted_at, updated_at)
     SELECT id, COALESCE(settled_amount, grand_total, 0), COALESCE(currency, 'INR'),
-      razorpay_payment_id, TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-    FROM "#{prefix()}".invoices
-    WHERE status = 'Paid'
+      CASE WHEN gateway_id THEN NULL ELSE razorpay_payment_id END,
+      CASE WHEN gateway_id THEN razorpay_payment_id END,
+      TRUE, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+    FROM paid
     """)
   end
 
