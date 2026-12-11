@@ -300,7 +300,7 @@ defmodule QuantumBilling.Settings do
   end
 
   @doc "Financial years for the settings dropdown, newest first."
-  def financial_years(today \\ Date.utc_today(), back \\ 3, forward \\ 1) do
+  def financial_years(today \\ Compliance.local_date(), back \\ 3, forward \\ 1) do
     {current_start, _} = Compliance.financial_year(today)
 
     for offset <- forward..-back//-1 do
@@ -339,7 +339,7 @@ defmodule QuantumBilling.Settings do
   end
 
   defp preview_number(organization, series) do
-    date = Compliance.local_date(DateTime.utc_now(), organization.timezone || "UTC")
+    date = Compliance.local_date(Compliance.now(), organization.timezone || "UTC")
 
     case DocumentCounter.preview(organization, series, date) do
       {:ok, number} -> number

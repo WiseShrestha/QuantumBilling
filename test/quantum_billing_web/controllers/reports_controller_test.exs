@@ -60,8 +60,26 @@ defmodule QuantumBillingWeb.ReportsControllerTest do
     end
 
     test "ignores an unknown range rather than failing", %{conn: conn} do
-      assert conn |> get(~p"/reports/export?#{[date_range: "nonsense"]}") |> response(200) =~
-               "Tax Type,"
+      conn = get(conn, ~p"/reports/export?#{[date_range: "nonsense"]}")
+
+      assert response(conn, 200) =~ "Tax Type,"
+      # A GST business's own default, not the calendar year.
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "gst-tax-summary-this-financial-year.csv"
+    end
+
+    test "defaults to the calendar year for a VAT business", %{conn: conn} do
+      {:ok, _organization} =
+        QuantumBilling.Settings.update_section(
+          QuantumBilling.Settings.get_organization(),
+          %{"tax_regime" => "vat", "vat_country" => "AE", "vat_number" => "100123456700003"},
+          :tax
+        )
+
+      conn = get(conn, ~p"/reports/export")
+
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ "-this-year.csv"
     end
 
     test "names the file after the period", %{conn: conn} do

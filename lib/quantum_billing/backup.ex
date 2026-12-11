@@ -148,7 +148,7 @@ defmodule QuantumBilling.Backup do
                             rc_tax_amount)a
 
   @credit_note_fields ~w(id note_number numbering_period note_type invoice_id client_id reason subtotal tax_total
-                         grand_total status custom_fields tax_regime tax_breakdown note_date rc_tax_amount)a
+                         grand_total status custom_fields tax_regime tax_breakdown note_date rc_tax_amount tax_snapshot)a
 
   @tax_rate_fields ~w(id name category rate_bp exemption_reason is_default position archived_at
                       inserted_at)a
@@ -427,10 +427,9 @@ defmodule QuantumBilling.Backup do
                 Enum.flat_map(fields, fn field ->
                   value = entry[Atom.to_string(field)]
 
-                  if is_nil(value) or
-                       match?({:ok, _}, Ecto.Type.cast(stored_type(schema, field), value)),
-                     do: [],
-                     else: ["#{name}[#{index}].#{field}: invalid type"]
+                  if valid_restore_field?(schema, field, value),
+                    do: [],
+                    else: ["#{name}[#{index}].#{field}: invalid type"]
                 end)
 
               {_entry, index} ->
@@ -446,6 +445,21 @@ defmodule QuantumBilling.Backup do
     |> Kernel.++(reference_diagnostics(data))
     |> Enum.take(50)
   end
+
+  defp valid_restore_field?(_schema, _field, nil), do: true
+
+  defp valid_restore_field?(CreditNote, :tax_snapshot, %{"reverse_charge" => flag} = snapshot)
+       when is_boolean(flag) do
+    Enum.all?(~w(cgst sgst igst cess), fn key ->
+      amount = snapshot[key]
+      is_nil(amount) or (is_integer(amount) and amount >= 0)
+    end)
+  end
+
+  defp valid_restore_field?(CreditNote, :tax_snapshot, _value), do: false
+
+  defp valid_restore_field?(schema, field, value),
+    do: match?({:ok, _}, Ecto.Type.cast(stored_type(schema, field), value))
 
   # Check references that the restore will replace, using the same section IDs.
   defp reference_diagnostics(data) do

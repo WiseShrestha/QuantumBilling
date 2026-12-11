@@ -38,6 +38,15 @@ defmodule QuantumBilling.Reports do
     |> filter_report_type(filters[:report_type])
   end
 
+  # Totals leave Cancelled invoices out, as the dashboard's monthly figures do,
+  # unless the filter asks for them.
+  defp totals_query(filters) do
+    case filters[:status] do
+      "Cancelled" -> query(filters)
+      _other -> filters |> query() |> where([i], i.status != "Cancelled")
+    end
+  end
+
   defp filter_dates(query, {nil, nil}), do: query
 
   defp filter_dates(query, {from, to}) do
@@ -82,7 +91,7 @@ defmodule QuantumBilling.Reports do
 
   defp tax_type_totals(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> group_by([i], fragment(@tax_type_sql))
     |> select([i], %{
       tax_type: fragment(@tax_type_sql),
@@ -99,7 +108,7 @@ defmodule QuantumBilling.Reports do
   # VAT invoices, totalled per rate from each invoice's snapshotted breakdown.
   defp vat_rate_totals(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> where([i], i.tax_regime == "vat")
     |> join(:inner, [i], b in fragment("jsonb_array_elements(?)", i.tax_breakdown), on: true)
     |> group_by([_i, b], [
@@ -173,7 +182,7 @@ defmodule QuantumBilling.Reports do
   @doc "The `limit` clients with the highest invoice value, highest first."
   def top_client_totals(filters, limit \\ 5) when is_map(filters) do
     filters
-    |> query()
+    |> totals_query()
     |> group_by([i], i.client_name)
     |> select([i], %{
       client: i.client_name,
@@ -271,6 +280,18 @@ defmodule QuantumBilling.Reports do
 
   defp sum_by(rows, fun), do: Enum.reduce(rows, 0, fn row, acc -> acc + fun.(row) end)
 
+  @ranges [
+    "This Month",
+    "Last Month",
+    "This Quarter",
+    "This Financial Year",
+    "This Year",
+    "All Time"
+  ]
+
+  @doc "The named ranges `range_bounds/2` understands."
+  def ranges, do: @ranges
+
   @doc """
   Resolves a named range to `{from, to}`, or `{nil, nil}` for "All Time".
   """
@@ -300,6 +321,9 @@ defmodule QuantumBilling.Reports do
     {Date.new!(today.year, 1, 1), Date.new!(today.year, 12, 31)}
   end
 
+  def range_bounds("This Financial Year", today),
+    do: Compliance.financial_year(today || Compliance.local_date())
+
   def range_bounds(_unknown, today), do: range_bounds("This Year", today)
 
   @doc """
@@ -316,10 +340,18 @@ defmodule QuantumBilling.Reports do
     end
   end
 
+  @doc """
+  The range the dashboard and its exports cover: the financial year (April to
+  March) for a GST business, the calendar year for a VAT one.
+  """
+  def default_range(vat? \\ false)
+  def default_range(true), do: "This Year"
+  def default_range(_gst), do: "This Financial Year"
+
   @doc "The filter state a freshly loaded page starts from."
-  def default_filters do
+  def default_filters(vat? \\ false) do
     %{
-      date_range: "This Year",
+      date_range: default_range(vat?),
       report_type: "All Reports",
       client: "All Clients",
       status: "All Status",

@@ -105,7 +105,7 @@ defmodule QuantumBilling.CreditNotes do
     end)
     |> Multi.insert(:note, fn %{organization: org, invoice: locked, creditable: creditable} ->
       current = locked || invoice
-      date = Compliance.local_date(DateTime.utc_now(), org.timezone)
+      date = Compliance.local_date(Compliance.now(), org.timezone)
       series = if note_type == "Debit", do: "debit", else: "credit"
       note = %CreditNote{tax_regime: current.tax_regime || "gst"}
 
@@ -124,6 +124,13 @@ defmodule QuantumBilling.CreditNotes do
           |> refuse_closed_invoice(locked)
           |> put_breakdown(current)
           |> put_reverse_charge(current)
+          |> Ecto.Changeset.put_change(:tax_snapshot, %{
+            "reverse_charge" => current.reverse_charge == true,
+            "cgst" => current.cgst_amount,
+            "sgst" => current.sgst_amount,
+            "igst" => current.igst_amount,
+            "cess" => current.cess_amount
+          })
 
         {:error, :invalid_document_number} ->
           note
