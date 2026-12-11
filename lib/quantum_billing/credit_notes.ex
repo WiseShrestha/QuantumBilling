@@ -117,6 +117,13 @@ defmodule QuantumBilling.CreditNotes do
       |> refuse_closed_invoice(locked)
       |> put_breakdown(current)
       |> put_reverse_charge(current)
+      |> Ecto.Changeset.put_change(:tax_snapshot, %{
+        "reverse_charge" => current.reverse_charge == true,
+        "cgst" => current.cgst_amount,
+        "sgst" => current.sgst_amount,
+        "igst" => current.igst_amount,
+        "cess" => current.cess_amount
+      })
     end)
     |> Multi.run(:advance_number, fn repo, %{organization: organization, note: note} ->
       field = next_number_field(note.note_type)

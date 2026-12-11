@@ -290,7 +290,7 @@ defmodule QuantumBilling.Settings do
   end
 
   @doc "Financial years for the settings dropdown, newest first."
-  def financial_years(today \\ Date.utc_today(), back \\ 3, forward \\ 1) do
+  def financial_years(today \\ Compliance.local_date(), back \\ 3, forward \\ 1) do
     {current_start, _} = Compliance.financial_year(today)
 
     for offset <- forward..-back//-1 do

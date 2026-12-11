@@ -27,6 +27,14 @@ defmodule QuantumBillingWeb.RecurringLive do
      |> load_profiles()}
   end
 
+  defp status_message(%{next_run_date: before}, %{status: "Active", next_run_date: next})
+       when before != next do
+    "Profile reactivated. Billing resumes on #{Calendar.strftime(next, "%d %b %Y")}; " <>
+      "the cycles missed while it was paused were skipped."
+  end
+
+  defp status_message(_profile, %{status: status}), do: "Profile status updated to #{status}."
+
   defp load_profiles(socket) do
     %{rows: rows, page: page, has_next?: has_next} =
       Recurring.page(page: socket.assigns.page, per_page: socket.assigns.per_page)
@@ -97,7 +105,9 @@ defmodule QuantumBillingWeb.RecurringLive do
         {:noreply,
          assign(socket,
            editing_profile_id: profile.id,
-           form: to_form(Recurring.change_profile(profile)),
+           # A billing day of 31 is always the month's last day.
+           form:
+             to_form(Recurring.change_profile(%{profile | month_end: profile.billing_day == 31})),
            show_modal: true
          )}
     end
@@ -105,12 +115,14 @@ defmodule QuantumBillingWeb.RecurringLive do
 
   def handle_event(
         "reschedule",
-        %{"recurring_profile" => %{"next_run_date" => date}},
+        %{"recurring_profile" => %{"next_run_date" => date} = params},
         %{assigns: %{editing_profile_id: id}} = socket
       )
       when is_integer(id) do
+    month_end = params["month_end"] == "true"
+
     with %{} = profile <- Recurring.get_profile(id),
-         {:ok, _profile} <- Recurring.reschedule(profile, date) do
+         {:ok, _profile} <- Recurring.reschedule(profile, date, month_end: month_end) do
       {:noreply,
        socket
        |> put_flash(:info, "Next run date updated.")
@@ -127,10 +139,10 @@ defmodule QuantumBillingWeb.RecurringLive do
   def handle_event("toggle_status", %{"id" => id}, socket) do
     with %{} = profile <- Recurring.get_profile(id),
          new_status = if(profile.status == "Active", do: "Paused", else: "Active"),
-         {:ok, _updated} <- Recurring.update_profile(profile, %{status: new_status}) do
+         {:ok, updated} <- Recurring.update_profile(profile, %{status: new_status}) do
       {:noreply,
        socket
-       |> put_flash(:info, "Profile status updated to #{new_status}.")
+       |> put_flash(:info, status_message(profile, updated))
        |> load_profiles()}
     else
       nil ->
@@ -151,11 +163,11 @@ defmodule QuantumBillingWeb.RecurringLive do
 
   def handle_event("run_now", _params, socket) do
     results = Recurring.process_due_profiles()
-    count = length(results)
+    count = Enum.count(results, &match?({:ok, _}, &1))
 
     {:noreply,
      socket
-     |> put_flash(:info, "Processed #{count} due recurring invoice(s)!")
+     |> put_flash(:info, "Processed #{count} recurring billing profile(s).")
      |> load_profiles()}
   end
 
@@ -357,8 +369,14 @@ defmodule QuantumBillingWeb.RecurringLive do
             class="space-y-3"
           >
             <.input field={@form[:next_run_date]} type="date" label="Next run date" required />
+            <.input
+              field={@form[:month_end]}
+              id="recurring-schedule-month-end"
+              type="checkbox"
+              label="Bill on the last day of the month"
+            />
             <p class="text-xs text-base-content/70">
-              Saving sets the billing day for future runs to this date's day, even if the date is unchanged. In shorter months, billing runs on the last day.
+              Saving sets the billing day for future runs to this date's day, even if the date is unchanged. In shorter months, billing runs on the last day. With the last day selected, billing moves to the end of the chosen month and stays on month-end.
             </p>
             <div class="flex justify-end gap-2 pt-4 border-t border-base-200">
               <button
@@ -439,6 +457,12 @@ defmodule QuantumBillingWeb.RecurringLive do
                 />
               </div>
             </div>
+
+            <.input
+              field={@form[:month_end]}
+              type="checkbox"
+              label="Bill on the last day of the month"
+            />
 
             <div class="flex items-center gap-2 pt-2">
               <input

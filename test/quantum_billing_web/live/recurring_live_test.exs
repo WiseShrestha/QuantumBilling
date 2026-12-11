@@ -70,9 +70,12 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
              "Change next run date"
 
     assert has_element?(view, "#recurring-schedule-form input[value='2026-02-28']")
+    assert has_element?(view, "#recurring-schedule-month-end[checked]")
 
     assert view
-           |> form("#recurring-schedule-form", recurring_profile: %{next_run_date: "2026-03-15"})
+           |> form("#recurring-schedule-form",
+             recurring_profile: %{next_run_date: "2026-03-15", month_end: "false"}
+           )
            |> render_submit() =~ "Next run date updated."
 
     assert has_element?(view, "#profile-#{profile.id}", "2026-03-15")
@@ -90,11 +93,29 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
     assert has_element?(view, "#recurring-schedule-cancel")
 
     view
-    |> form("#recurring-schedule-form", recurring_profile: %{next_run_date: "2026-02-28"})
+    |> form("#recurring-schedule-form",
+      recurring_profile: %{next_run_date: "2026-02-28", month_end: "false"}
+    )
     |> render_submit()
 
     refute has_element?(view, "#recurring-schedule-form")
     assert %{next_run_date: ~D[2026-02-28], billing_day: 28} = Recurring.get_profile!(profile.id)
+  end
+
+  test "Change date can move a profile to month-end", %{conn: conn} do
+    profile = profile(client(), %{"next_run_date" => "2026-01-15", "auto_send_email" => false})
+    {:ok, view, _html} = live(conn, ~p"/recurring")
+
+    view |> element("#recurring-reschedule-#{profile.id}") |> render_click()
+    refute has_element?(view, "#recurring-schedule-month-end[checked]")
+
+    view
+    |> form("#recurring-schedule-form",
+      recurring_profile: %{next_run_date: "2026-02-10", month_end: "true"}
+    )
+    |> render_submit()
+
+    assert %{next_run_date: ~D[2026-02-28], billing_day: 31} = Recurring.get_profile!(profile.id)
   end
 
   test "pages rather than listing every profile", %{conn: conn} do
@@ -150,6 +171,20 @@ defmodule QuantumBillingWeb.RecurringLiveTest do
 
     html = render_click(view, "toggle_status", %{"id" => to_string(profile.id)})
     assert html =~ "Active"
+  end
+
+  test "reactivating an overdue paused profile skips the missed cycles", %{conn: conn} do
+    profile = profile(client(), %{"next_run_date" => "2026-01-15", "auto_send_email" => false})
+    {:ok, _paused} = Recurring.update_profile(profile, %{status: "Paused"})
+    {:ok, view, _html} = live(conn, ~p"/recurring")
+
+    html = render_click(view, "toggle_status", %{"id" => to_string(profile.id)})
+    assert html =~ "Billing resumes on"
+
+    resumed = Recurring.get_profile!(profile.id)
+    assert resumed.status == "Active"
+    assert resumed.next_run_date.day == 15
+    refute Date.before?(resumed.next_run_date, QuantumBilling.Compliance.local_date())
   end
 
   test "deleting a profile moves it to the Bin", %{conn: conn} do
