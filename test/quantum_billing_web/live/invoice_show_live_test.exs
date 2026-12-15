@@ -454,4 +454,140 @@ defmodule QuantumBillingWeb.InvoiceShowLiveTest do
       assert has_element?(view, ~s(#ewb-mode-badge[data-mode="demo"]))
     end
   end
+
+  describe "e-invoice IRN cancellation" do
+    defp with_irn(invoice, mode, ack_date) do
+      invoice
+      |> QuantumBilling.Invoices.Invoice.einvoice_changeset(%{
+        irn: String.duplicate("b", 64),
+        ack_number: "112010000000002",
+        ack_date: ack_date,
+        signed_qr_code: "qr",
+        signed_invoice: "jwt",
+        irn_mode: mode,
+        status: "E-Invoice Generated"
+      })
+      |> QuantumBilling.Repo.update!()
+    end
+
+    test "cancels e-invoice within 24 hours and displays cancelled state", %{conn: conn} do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      invoice = create_invoice() |> with_irn("demo", DateTime.add(now, -3600, :second))
+
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      assert has_element?(view, "#demo-irn-panel")
+      refute has_element?(view, "#irn-cancelled-panel")
+
+      # Open modal
+      view |> element("#drawer-cancel-irn") |> render_click()
+
+      # Submit cancellation
+      view
+      |> form("#cancel-irn-form", %{
+        "cancel_irn" => %{
+          "reason_code" => "1",
+          "remarks" => "Duplicate entry created accidentally"
+        }
+      })
+      |> render_submit()
+
+      # Panel now shows cancelled state and hides QR
+      refute has_element?(view, "#cancel-irn-modal")
+      refute has_element?(view, "#drawer-cancel-irn")
+      assert has_element?(view, "#irn-cancelled-panel")
+      refute has_element?(view, "#demo-irn-panel")
+      refute has_element?(view, "#demo-qr-panel")
+      rendered = render(view)
+      assert rendered =~ "Duplicate"
+      assert rendered =~ "Duplicate entry created accidentally"
+    end
+
+    test "offers no cancel once the 24-hour window has passed", %{conn: conn} do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      invoice = create_invoice() |> with_irn("demo", DateTime.add(now, -26 * 3600, :second))
+
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+
+      assert has_element?(view, "#demo-irn-panel")
+      refute has_element?(view, "#drawer-cancel-irn")
+    end
+
+    test "keeps the form open, with what was typed, when remarks are missing", %{conn: conn} do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      invoice = create_invoice() |> with_irn("demo", DateTime.add(now, -3600, :second))
+
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+      view |> element("#drawer-cancel-irn") |> render_click()
+
+      view
+      |> form("#cancel-irn-form", %{"cancel_irn" => %{"reason_code" => "3", "remarks" => "  "}})
+      |> render_submit()
+
+      assert has_element?(view, "#cancel-irn-modal")
+      assert has_element?(view, "#cancel-irn-form option[value='3'][selected]")
+      refute has_element?(view, "#irn-cancelled-panel")
+    end
+
+    test "explains why a live IRN can't be cancelled without IRP access", %{conn: conn} do
+      saved = System.get_env("IRP_SANDBOX")
+
+      on_exit(fn ->
+        if saved, do: System.put_env("IRP_SANDBOX", saved), else: System.delete_env("IRP_SANDBOX")
+      end)
+
+      System.put_env("IRP_SANDBOX", "true")
+
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      invoice = create_invoice() |> with_irn("live", DateTime.add(now, -3600, :second))
+
+      {:ok, view, _html} = live(conn, ~p"/invoices/#{invoice.id}")
+      view |> element("#drawer-cancel-irn") |> render_click()
+
+      html =
+        view
+        |> form("#cancel-irn-form", %{
+          "cancel_irn" => %{"reason_code" => "1", "remarks" => "Duplicate"}
+        })
+        |> render_submit()
+
+      assert html =~ "live IRP access isn&#39;t set up"
+      refute has_element?(view, "#cancel-irn-modal")
+      refute has_element?(view, "#irn-cancelled-panel")
+      assert QuantumBilling.Invoices.get_invoice!(invoice.id).status == "E-Invoice Generated"
+    end
+
+    test "refuses cancellation when invoice has active credit or debit notes" do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      # A note is raised against a client, so the invoice needs one.
+      client =
+        QuantumBilling.Repo.insert!(%QuantumBilling.Clients.Client{name: "V2V Technologies"})
+
+      invoice =
+        create_invoice()
+        |> Ecto.Changeset.change(client_id: client.id)
+        |> QuantumBilling.Repo.update!()
+        |> with_irn("demo", DateTime.add(now, -3600, :second))
+
+      assert {:ok, _note} =
+               QuantumBilling.CreditNotes.create_credit_note_for_invoice(invoice, %{
+                 "grand_total" => "100"
+               })
+
+      assert {:error, :has_notes} =
+               QuantumBilling.Invoices.cancel_e_invoice(invoice, "1", "Duplicate")
+    end
+
+    test "re-checks locked invoice status before calling IRP" do
+      now = DateTime.utc_now() |> DateTime.truncate(:second)
+      stale_invoice = create_invoice() |> with_irn("demo", DateTime.add(now, -3600, :second))
+
+      stale_invoice
+      |> Ecto.Changeset.change(status: "Paid")
+      |> QuantumBilling.Repo.update!()
+
+      assert {:error, :paid} =
+               QuantumBilling.Invoices.cancel_e_invoice(stale_invoice, "1", "Duplicate")
+    end
+  end
 end

@@ -67,6 +67,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
          |> assign(:gst_tools?, gst_tools?(socket.assigns.current_scope, invoice))
          |> assign(:ewb_defaults, Settings.get_organization())
          |> assign(:show_qr_modal, false)
+         |> assign(:cancel_irn_form, nil)
          |> assign(:cn_creditable, 0)
          |> assign(:cn_definitions, CustomFields.active_definitions("credit_note"))
          |> assign_cn_form(CreditNote.changeset(%CreditNote{}, %{}))}
@@ -252,6 +253,47 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
     {:noreply, if(show?, do: assign_creditable(socket), else: socket)}
   end
 
+  def handle_event("open_cancel_irn", _params, socket) do
+    {:noreply, assign(socket, :cancel_irn_form, cancel_irn_form())}
+  end
+
+  def handle_event("close_cancel_irn", _params, socket) do
+    {:noreply, assign(socket, :cancel_irn_form, nil)}
+  end
+
+  def handle_event("cancel_einvoice", %{"cancel_irn" => params}, socket) do
+    %{"reason_code" => code, "remarks" => remarks} = params
+    opts = [user_id: socket.assigns.current_scope.user.id]
+
+    case Invoices.cancel_e_invoice(socket.assigns.invoice, code, remarks, opts) do
+      {:ok, cancelled} ->
+        {:noreply,
+         socket
+         |> refresh_invoice()
+         |> assign(:cancel_irn_form, nil)
+         |> put_flash(:info, irn_cancelled_message(cancelled))}
+
+      # The form's own mistakes keep it open, with what was typed.
+      {:error, reason}
+      when reason in [
+             :invalid_cancellation_reason,
+             :blank_cancellation_remarks,
+             :cancellation_remarks_too_long
+           ] ->
+        {:noreply,
+         socket
+         |> assign(:cancel_irn_form, cancel_irn_form(params))
+         |> put_flash(:error, cancel_irn_error(reason))}
+
+      {:error, reason} ->
+        {:noreply,
+         socket
+         |> refresh_invoice()
+         |> assign(:cancel_irn_form, nil)
+         |> put_flash(:error, cancel_irn_error(reason))}
+    end
+  end
+
   def handle_info({:invoice_changed, %{id: id}}, socket) do
     if id == socket.assigns.invoice.id do
       {:noreply, refresh_invoice(socket)}
@@ -331,7 +373,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
 
       <div class="mb-6 space-y-3">
         <div
-          :if={@invoice.irn && !Invoice.demo_irn?(@invoice)}
+          :if={@invoice.irn && !Invoice.demo_irn?(@invoice) && !Invoice.irn_cancelled?(@invoice)}
           id="irn-panel"
           class="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4"
         >
@@ -364,7 +406,7 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
         </div>
         <%!-- A demo IRN looks exactly like a real one; this panel must not. --%>
         <div
-          :if={Invoice.demo_irn?(@invoice)}
+          :if={Invoice.demo_irn?(@invoice) && !Invoice.irn_cancelled?(@invoice)}
           id="demo-irn-panel"
           class="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4"
         >
@@ -395,6 +437,35 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             >
               <.icon name="hero-qr-code" class="size-4" /> View Demo QR Code
             </button>
+          </div>
+        </div>
+
+        <div
+          :if={Invoice.irn_cancelled?(@invoice)}
+          id="irn-cancelled-panel"
+          class="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4"
+        >
+          <div class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">
+                <.icon name="hero-x-circle" class="size-3.5" /> e-Invoice Cancelled
+              </span>
+              <span class="text-xs text-base-content/60">
+                Reason:
+                <strong class="text-base-content">{Invoice.irn_cancellation_label(
+                  @invoice.irn_cancellation_reason
+                )}</strong>
+                <span :if={@invoice.irn_cancelled_at} class="ml-2">
+                  on {Calendar.strftime(@invoice.irn_cancelled_at, "%d %b %Y, %H:%M UTC")}
+                </span>
+              </span>
+            </div>
+            <p class="font-mono text-xs text-rose-400 break-all">
+              IRN: {@invoice.irn}
+            </p>
+            <p :if={@invoice.irn_cancellation_remarks} class="text-xs text-base-content/70">
+              Remarks: {@invoice.irn_cancellation_remarks}
+            </p>
           </div>
         </div>
 
@@ -591,7 +662,10 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
           </div>
 
           <div
-            :if={@invoice.signed_qr_code && !Invoice.demo_irn?(@invoice)}
+            :if={
+              @invoice.signed_qr_code && !Invoice.demo_irn?(@invoice) &&
+                !Invoice.irn_cancelled?(@invoice)
+            }
             class="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-3"
           >
             <div class="flex items-center justify-between">
@@ -611,7 +685,10 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
           </div>
 
           <div
-            :if={@invoice.signed_qr_code && Invoice.demo_irn?(@invoice)}
+            :if={
+              @invoice.signed_qr_code && Invoice.demo_irn?(@invoice) &&
+                !Invoice.irn_cancelled?(@invoice)
+            }
             id="demo-qr-panel"
             class="p-4 bg-amber-500/10 border border-amber-500/40 rounded-xl space-y-3"
           >
@@ -816,6 +893,82 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
           </form>
         </div>
       </div>
+
+      <div
+        :if={@cancel_irn_form}
+        id="cancel-irn-modal"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      >
+        <div class="w-full max-w-md rounded-2xl border border-base-300 bg-base-100 p-6 shadow-2xl space-y-4">
+          <div class="flex items-center justify-between border-b border-base-200 pb-3">
+            <h3 class="text-base font-bold text-error flex items-center gap-2">
+              <.icon name="hero-exclamation-triangle" class="size-5" /> Cancel e-Invoice (IRN)
+            </h3>
+            <button
+              type="button"
+              phx-click="close_cancel_irn"
+              class="text-base-content/50 transition-colors hover:text-base-content"
+              aria-label="Close"
+            >
+              <.icon name="hero-x-mark" class="size-5" />
+            </button>
+          </div>
+
+          <p class="text-xs text-base-content/70">
+            An IRN can only be cancelled within <strong>24 hours</strong>
+            of registration (Rule 48(4), CGST Rules). This cancels the invoice too, and
+            the IRP won't accept this invoice number again.
+          </p>
+          <p :if={Invoice.demo_irn?(@invoice)} class="text-xs text-base-content/70">
+            This is a demo IRN that was never registered with the IRP, so nothing is sent there.
+          </p>
+
+          <.form
+            for={@cancel_irn_form}
+            id="cancel-irn-form"
+            phx-submit="cancel_einvoice"
+            class="space-y-3"
+          >
+            <.input
+              field={@cancel_irn_form[:reason_code]}
+              type="select"
+              label="Cancellation reason"
+              prompt="Choose a reason"
+              options={
+                Enum.map(Invoice.irn_cancellation_reasons(), fn {code, label} -> {label, code} end)
+              }
+              required
+            />
+
+            <.input
+              field={@cancel_irn_form[:remarks]}
+              type="text"
+              label="Remarks"
+              maxlength="100"
+              placeholder="Sent to the IRP (up to 100 characters)"
+              required
+            />
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-base-200">
+              <button
+                type="button"
+                phx-click="close_cancel_irn"
+                class="inline-flex h-8 items-center rounded-lg border border-base-300 px-3 text-xs font-medium transition-colors hover:bg-base-200"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                id="cancel-irn-submit"
+                phx-disable-with="Cancelling…"
+                class="inline-flex h-8 items-center rounded-lg bg-rose-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-rose-700"
+              >
+                Cancel IRN
+              </button>
+            </div>
+          </.form>
+        </div>
+      </div>
     </Layouts.app>
 
     <script :type={Phoenix.LiveView.ColocatedHook} name=".CopyPaymentLink">
@@ -888,6 +1041,68 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
     |> List.first()
   end
 
+  defp cancel_irn_form(params \\ %{"reason_code" => "", "remarks" => ""}),
+    do: to_form(params, as: :cancel_irn, id: "cancel-irn")
+
+  # Offered only when it can work. `Invoices.cancel_e_invoice/4` checks again
+  # under the invoice's lock, credit and debit notes included.
+  defp irn_cancellable?(invoice, e_way_bill) do
+    is_binary(invoice.irn) and not Invoice.irn_cancelled?(invoice) and is_nil(e_way_bill) and
+      invoice.status not in ["Paid", "Credited", "Cancelled", "Pending E-Invoice"] and
+      Invoice.within_24_hour_irn_window?(invoice)
+  end
+
+  defp irn_cancelled_message(%Invoice{irn_mode: "demo"}),
+    do: "Demo IRN cancelled. It was never registered with the IRP, so nothing was sent there."
+
+  defp irn_cancelled_message(_invoice),
+    do: "IRN cancelled on the IRP, and the invoice is now Cancelled."
+
+  defp cancel_irn_error(:invalid_cancellation_reason), do: "Choose a cancellation reason."
+  defp cancel_irn_error(:blank_cancellation_remarks), do: "Enter remarks for the IRP."
+
+  defp cancel_irn_error(:cancellation_remarks_too_long),
+    do: "The IRP accepts remarks of at most 100 characters."
+
+  defp cancel_irn_error(:statutory_window_expired),
+    do:
+      "An IRN can only be cancelled within 24 hours of registration. Raise a credit note instead."
+
+  defp cancel_irn_error(:live_e_way_bill),
+    do: "Cancel the e-way bill first: an IRN can't be cancelled while an e-way bill uses it."
+
+  defp cancel_irn_error(:has_notes),
+    do: "This invoice has a credit or debit note. Cancel the note before cancelling the IRN."
+
+  defp cancel_irn_error(:paid),
+    do: "A paid invoice's IRN can't be cancelled. Raise a credit note instead."
+
+  defp cancel_irn_error(:credited),
+    do: "This invoice is fully credited; its credit notes already reverse it."
+
+  defp cancel_irn_error(:already_cancelled), do: "This invoice is already cancelled."
+
+  defp cancel_irn_error(:pending_einvoice),
+    do: "The IRN request is still in progress. Try again once it finishes."
+
+  defp cancel_irn_error(:no_irn), do: "This invoice has no IRN to cancel."
+  defp cancel_irn_error(:not_found), do: "That invoice no longer exists."
+
+  defp cancel_irn_error(:live_cancellation_unavailable),
+    do:
+      "This IRN is registered with the IRP, but live IRP access isn't set up on this server, " <>
+        "so it can't be cancelled from here. Nothing was changed."
+
+  defp cancel_irn_error(:irn_cancelled_unrecorded),
+    do:
+      "The IRP cancelled this IRN, but saving that here failed. Don't cancel it again; " <>
+        "ask your administrator to check the server log."
+
+  defp cancel_irn_error(message) when is_binary(message),
+    do: "The IRN wasn't cancelled: #{message}"
+
+  defp cancel_irn_error(reason), do: "The IRN wasn't cancelled (#{inspect(reason)})."
+
   defp assign_cn_form(socket, changeset),
     do: assign(socket, :cn_form, to_form(changeset, as: "credit_note", id: "cn-form"))
 
@@ -956,6 +1171,14 @@ defmodule QuantumBillingWeb.InvoiceShowLive do
             label="1-Click Generate IRN"
             hint="Register this invoice with the IRP"
             phx-click={JS.push("generate_einvoice") |> hide_drawer()}
+          />
+          <.drawer_item
+            :if={irn_cancellable?(@invoice, @e_way_bill)}
+            id="drawer-cancel-irn"
+            icon="hero-x-circle"
+            label="Cancel e-Invoice (IRN)"
+            hint="Allowed within 24 hours of registration"
+            phx-click={JS.push("open_cancel_irn") |> hide_drawer()}
           />
           <.drawer_item
             :if={is_nil(@e_way_bill)}
