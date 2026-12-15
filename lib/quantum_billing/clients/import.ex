@@ -648,10 +648,20 @@ defmodule QuantumBilling.Clients.Import do
     end) || value
   end
 
+  # Money.parse/2 removes commas unconditionally. Check grouping first and
+  # pass an invalid value to both money casts rather than guessing a locale.
+  @grouped_amount ~r/\A-?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d+)?\z/
   defp amount(value) do
-    value
-    |> String.replace(~r/(?i)\b(rs|inr|aed|usd|gbp|eur|sar|qar|kwd|bhd|omr)\b\.?/u, "")
-    |> String.replace(~r/[₹$€£,\s]/u, "")
+    cleaned =
+      value
+      |> String.replace(~r/(?i)\b(rs|inr|aed|usd|gbp|eur|sar|qar|kwd|bhd|omr)\b\.?/u, "")
+      |> String.replace(~r/[₹$€£\s]/u, "")
+
+    cond do
+      not String.contains?(cleaned, ",") -> cleaned
+      Regex.match?(@grouped_amount, cleaned) -> String.replace(cleaned, ",", "")
+      true -> :invalid_grouping
+    end
   end
 
   # "Net 30", "Net30", "Net-30", "30 days", "30days" => "30"; "Due on receipt" => "0".
