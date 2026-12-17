@@ -552,10 +552,15 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
     # line. Only positive contributions can carry part of the note.
     basis = Enum.sum_by(lines, &max(Map.fetch!(&1, key), 0))
 
+    # div/2 truncates toward zero. Round the magnitude and restore the
+    # sign on each share so a negative paisa cannot disappear.
+    sign = if total < 0, do: -1, else: 1
+    magnitude = abs(total)
+
     {allocated, _carry} =
       Enum.map_reduce(lines, div(basis, 2), fn line, carry ->
-        numerator = max(Map.fetch!(line, key), 0) * total + carry
-        {Map.put(line, key, div(numerator, basis)), rem(numerator, basis)}
+        numerator = max(Map.fetch!(line, key), 0) * magnitude + carry
+        {Map.put(line, key, sign * div(numerator, basis)), rem(numerator, basis)}
       end)
 
     allocated

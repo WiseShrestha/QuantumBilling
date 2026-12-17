@@ -866,6 +866,38 @@ defmodule QuantumBilling.GSTNExporterTest do
       end
     end
 
+    for {subtotal, tax, interstate} <- [{-1, 2, false}, {3, -2, false}, {2, -1, true}] do
+      test "preserves signed note amounts for subtotal #{subtotal} and tax #{tax}" do
+        interstate = unquote(interstate)
+        subtotal = unquote(subtotal)
+        tax = unquote(tax)
+
+        invoice =
+          invoice(%{
+            place_of_supply: if(interstate, do: "Karnataka (29)", else: "Maharashtra (27)"),
+            client_gstin: if(interstate, do: "29CCCDE1234F1Z5", else: "27CCCDE1234F1Z5"),
+            taxable_value: 200,
+            cgst_amount: if(interstate, do: 0, else: 18),
+            sgst_amount: if(interstate, do: 0, else: 18),
+            igst_amount: if(interstate, do: 36, else: 0),
+            grand_total: 236
+          })
+
+        for position <- 1..2 do
+          item(invoice, %{position: position, rate: 100, amount: 100, tax_rate: 18})
+        end
+
+        note(invoice, %{subtotal: subtotal, tax_total: tax, grand_total: 1})
+        assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+        assert [%{"nt" => [entry]}] = json["cdnr"]
+        lines = Enum.map(entry["itms"], & &1["itm_det"])
+        assert total(lines, "txval") == subtotal
+        assert total(lines, "camt") == if(interstate, do: 0, else: div(tax, 2))
+        assert total(lines, "samt") == if(interstate, do: 0, else: div(tax, 2))
+        assert total(lines, "iamt") == if(interstate, do: tax, else: 0)
+      end
+    end
+
     test "a small note spreads rounding over eligible lines without negative tax" do
       invoice =
         invoice(%{
