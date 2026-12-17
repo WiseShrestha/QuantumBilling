@@ -200,6 +200,25 @@ defmodule QuantumBilling.Clients.ImportTest do
       assert Clients.list_clients() == []
     end
 
+    test "checks grouping after an attached currency code on all money fields" do
+      fee = field_fixture("client", %{"label" => "Service fee", "type" => "money"})
+      mapping = Map.merge(mapping(), %{"10" => "credit_limit", "11" => "custom:" <> fee.key})
+      valid = row(%{balance: "INR1,250.50"}) ++ ["inr1,00,000", "USD1,234.56"]
+      invalid = row(%{balance: "INR12,50", phone: "9988776655"}) ++ ["INR12,50", "USD12,50"]
+
+      assert [%{status: :ready, attrs: attrs}, %{status: :invalid, errors: errors}] =
+               Import.classify([valid, invalid], mapping, "gst", [fee])
+
+      for label <- ["Opening balance", "Credit limit", "Service fee"] do
+        assert Enum.any?(errors, &String.starts_with?(&1, label))
+      end
+
+      assert {:ok, [client]} = Clients.import_clients([attrs])
+      assert client.opening_balance == 125_050
+      assert client.credit_limit == 10_000_000
+      assert client.custom_fields[fee.key] == 123_456
+    end
+
     test "applies grouping rules to credit limits and money custom fields" do
       fee = field_fixture("client", %{"label" => "Service fee", "type" => "money"})
       mapping = Map.merge(mapping(), %{"10" => "credit_limit", "11" => "custom:" <> fee.key})

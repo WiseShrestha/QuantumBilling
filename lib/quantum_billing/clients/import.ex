@@ -650,12 +650,14 @@ defmodule QuantumBilling.Clients.Import do
 
   # Money.parse/2 removes commas unconditionally. Check grouping first and
   # pass an invalid value to both money casts rather than guessing a locale.
+  @attached_code ~r/\A(-?)(?:#{Enum.join(QuantumBilling.Currency.codes(), "|")})(?=\d)/i
   @grouped_amount ~r/\A-?(?:\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d+)?\z/
   defp amount(value) do
     cleaned =
       value
       |> String.replace(~r/(?i)\b(rs|inr|aed|usd|gbp|eur|sar|qar|kwd|bhd|omr)\b\.?/u, "")
       |> String.replace(~r/[₹$€£\s]/u, "")
+      |> String.replace(@attached_code, "\\1")
 
     cond do
       not String.contains?(cleaned, ",") -> cleaned
