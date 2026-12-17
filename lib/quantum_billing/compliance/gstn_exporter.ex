@@ -542,15 +542,19 @@ defmodule QuantumBilling.Compliance.GSTNExporter do
 
   # Keep the existing fallback for a stored amount with no invoice basis.
   defp allocate_note_amount([first | rest], key, total, 0),
-    do: [Map.put(first, key, total) | rest]
+    do: [Map.put(first, key, total) | Enum.map(rest, &Map.put(&1, key, 0))]
 
   # Carry fractional paise to the next line, starting with half a unit for
   # nearest rounding. A zero weight leaves the carry untouched. The weights
   # sum to the denominator, so the shares add up to the exact note amount.
-  defp allocate_note_amount(lines, key, total, basis) do
+  defp allocate_note_amount(lines, key, total, _basis) do
+    # Old invoices may settle a rounding difference with a negative last
+    # line. Only positive contributions can carry part of the note.
+    basis = Enum.sum_by(lines, &max(Map.fetch!(&1, key), 0))
+
     {allocated, _carry} =
       Enum.map_reduce(lines, div(basis, 2), fn line, carry ->
-        numerator = Map.fetch!(line, key) * total + carry
+        numerator = max(Map.fetch!(line, key), 0) * total + carry
         {Map.put(line, key, div(numerator, basis)), rem(numerator, basis)}
       end)
 

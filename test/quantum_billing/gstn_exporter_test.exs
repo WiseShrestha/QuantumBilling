@@ -793,6 +793,36 @@ defmodule QuantumBilling.GSTNExporterTest do
       assert [%{"txval" => 700.0}] = json["b2cs"]
     end
 
+    # Historic invoices can settle one paisa of excess tax on a zero-rate last line.
+    for {amount, stored, tax} <- [{6, 0, 0}, {67, 11, 10}] do
+      test "allocates exactly #{tax} paise of IGST despite a negative settlement" do
+        amount = unquote(amount)
+        stored = unquote(stored)
+        tax = unquote(tax)
+
+        invoice =
+          invoice(%{
+            place_of_supply: "Karnataka (29)",
+            client_gstin: "29CCCDE1234F1Z5",
+            taxable_value: amount + 100,
+            cgst_amount: 0,
+            sgst_amount: 0,
+            igst_amount: stored,
+            grand_total: amount + 100 + stored
+          })
+
+        item(invoice, %{position: 1, rate: amount, amount: amount, tax_rate: 18})
+        item(invoice, %{position: 2, rate: 100, amount: 100, tax_rate: 0, hsn_sac: "1001"})
+        note(invoice, %{subtotal: 100, tax_total: tax, grand_total: 100 + tax})
+
+        assert {:ok, json} = GSTNExporter.generate_gstr1_json("032026")
+        assert [%{"nt" => [entry]}] = json["cdnr"]
+        lines = Enum.map(entry["itms"], & &1["itm_det"])
+        assert total(lines, "iamt") == tax
+        assert Enum.find(lines, &(&1["rt"] == 0))["iamt"] == 0.0
+      end
+    end
+
     for {kind, rates} <- [{"Credit", [0, 18, 18]}, {"Debit", [18, 18, 0]}] do
       test "keeps IGST off the zero-rate line of a partial #{kind} note" do
         invoice =
